@@ -417,7 +417,7 @@
     it('l\'onglet « Finance V2 » est dans l\'en-tête, juste après « Finance » ; la page vide « Suivi opérationnel » n\'y est plus', async function () {
       const doc = new DOMParser().parseFromString(await (await fetch('../index.html', { cache: 'no-store' })).text(), 'text/html');
       const names = Array.from(doc.querySelectorAll('.nav .nav-btn')).map(el => norm(el.textContent));
-      assertDeepEqual(names, ['Finance', 'Finance V2', 'Projets', 'Administratif', 'Installation des fonds', 'To Do', 'Instances', 'Annuaire']);
+      assertDeepEqual(names, ['Finance', 'Finance V2', 'Projets', 'Administratif', 'Instances', 'Annuaire']);
       doc.querySelectorAll('.nav .nav-btn').forEach(el => assertTrue(!!doc.getElementById(el.dataset.view), `${el.textContent} ouvre une page qui existe`));
       assertEqual(typeof S.SuiviApp.VIEW_RENDERERS['view-finance-v2'], 'function', 'l\'application sait la redessiner');
     });

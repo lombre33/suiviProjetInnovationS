@@ -223,7 +223,6 @@
   // « INNOVX · Prolongation » ; étiquette du type à côté du nom des cartes ; la recherche trouve aussi par le type (js/core/project-type.js).
   function projectName(project) { const name = CoreUtils.projectName(project, project.id); return window.CoreProjectType ? CoreProjectType.withType(name, project) : text(name); }
   function typeTag(project) { return window.CoreProjectType ? CoreProjectType.tagHtml(project) : ''; }
-  function matchesSearch(project, search) { return normalized(text(project.Acronyme)).includes(search) || (!!window.CoreProjectType && CoreProjectType.matches(project, search, undefined, { title: false })); } // recherche sur l'acronyme (et le type), pas sur le titre du projet
   function getNotifications() { return (window.CoreState && CoreState.getTable('Notifications')) || []; }
   function notifRowFor(projectId) { return CoreUtils.indexBy(getNotifications(), 'projet', row => refId(row.Projet)).get(String(projectId)); }
   function notifStageIndex(projectId) {
@@ -428,7 +427,8 @@
   // paresseusement (un volet n'existe qu'une fois rendu au moins une fois),
   // donc on ne peut pas écraser panelState directement au chargement.
   let pendingAdminPrefs = null;
-  function ensurePanelState(side, idx, isInitiallyEmpty) {
+  // `isEmpty` : la question n'est posée qu'au premier rendu du volet, sur TOUS les projets (un filtre déjà posé à l'ouverture ne doit pas laisser replié, une fois effacé, un volet qui a des projets).
+  function ensurePanelState(side, idx, isEmpty) {
     const key = panelKey(side, idx);
     if (!panelState[key]) {
       // Un volet sans aucun projet démarre replié — repli INITIAL uniquement,
@@ -436,7 +436,7 @@
       // sauf préférence sauvegardée, qui prime sur cette heuristique.
       const collapsed = pendingAdminPrefs
         ? (side === 'notif' ? pendingAdminPrefs.notifCollapsed : pendingAdminPrefs.convCollapsed).has(idx)
-        : !!isInitiallyEmpty;
+        : isEmpty();
       const hidden = pendingAdminPrefs
         ? (side === 'notif' ? pendingAdminPrefs.notifHidden : pendingAdminPrefs.convHidden).has(idx)
         : false;
@@ -470,14 +470,7 @@
     { id: 'Admin_notif_masquees', type: 'Text' },
     { id: 'Admin_conv_repliees', type: 'Text' },
     { id: 'Admin_conv_masquees', type: 'Text' },
-    // Filtres de cette page : pas du tout persistés avant le 02/11/2026
-    // (signalé par Antoine), contrairement à ceux du Kanban Projets (même
-    // table partagée, colonnes propres pour ne pas mélanger les deux pages).
-    // Filtre_programme (multi-sélection) encodé comme les volets
-    // repliés/masqués : liste séparée par des virgules.
-    { id: 'Admin_filtre_programme', type: 'Text' },
-    { id: 'Admin_filtre_instance', type: 'Text' },
-    { id: 'Admin_filtre_recherche', type: 'Text' },
+    ...CoreSharedFilters.COLUMNS, // programme, instance, recherche : un seul réglage avec Projets et Installation (js/core/shared-filters.js)
     // Onglet affiché (notif / conv) : retenu depuis le 12/11/2026, pour retrouver « Conventions » après un rechargement.
     { id: 'Admin_onglet_actif', type: 'Text' },
     // Mail « Demande de visa » (sous-étape Visa de l'UB) : nom du modèle e-mail de Publipostage+ retenu, et messagerie
@@ -519,7 +512,7 @@
     const passes = project => {
       if (filters.programmes.length && !filters.programmes.includes(programmeLabel(field(project, ['Programme', 'Programme_Axe_InnovationS'])))) return false;
       if (filters.instances.length && !filters.instances.includes(instanceLabel(field(project, ['Instance_ratachee', 'Instance', 'Instances'])))) return false;
-      return !filters.search || matchesSearch(project, filters.search);
+      return !filters.search || CoreSharedFilters.matches(project, filters.search);
     };
     return getProjects().filter(project => passes(project) || (guest && String(project.id) === guest.id && ProjectFocus.admit()));
   }
@@ -548,6 +541,7 @@
       setSelected: next => {
         document.getElementById(id).dataset.selectedValues = encodeColumnList(next);
         render();
+        CoreSharedFilters.share('admin');
         saveAdministratifUserPreferences();
       }
     });
@@ -1471,7 +1465,7 @@
     const stageHelp = window.HelpTooltip?.markup(STAGE_COLUMN[side].table, STAGE_COLUMN[side].col) || '';
     return stages.map((stageLabel, idx) => {
       const items = projectsByStage[idx] || [];
-      const state = ensurePanelState(side, idx, items.length === 0);
+      const state = ensurePanelState(side, idx, () => !items.length && !getProjects().some(p => (side === 'notif' ? notifStageIndex(p.id) : needsConvention(p) ? convPanelIndex(p) : -1) === idx));
       const key = panelKey(side, idx);
       // Le volet de la ligne qu'on vient voir est ouvert et visible, sans que ses réglages changent.
       const held = !!guest && guest.key === side && items.some(project => String(project.id) === guest.id);
@@ -1514,9 +1508,10 @@
     const notifPanels = notifAbsent ? [] : buildPanels('notif', NOTIF_STAGES, notifByStage, notifCard);
     const convPanels = buildPanels('conv', CONV_PANELS, convByStage, convCard);
 
+    const shownHtml = panels => (hasActiveFilter() && !panels.some(p => p.count) ? CoreSharedFilters.emptyNotice('admin') : panels.filter(p => !p.hidden).map(p => p.html).join(''));
     // Une ligne et un bouton vers les Conventions, à la place de huit volets vides.
-    notifRoot.innerHTML = notifAbsent ? CoreUtils.absentTableNotice('Notifications', { label: 'Voir les conventions', attr: 'data-absent-goto="conv"' }) : notifPanels.filter(p => !p.hidden).map(p => p.html).join('');
-    convRoot.innerHTML = convPanels.filter(p => !p.hidden).map(p => p.html).join('');
+    notifRoot.innerHTML = notifAbsent ? CoreUtils.absentTableNotice('Notifications', { label: 'Voir les conventions', attr: 'data-absent-goto="conv"' }) : shownHtml(notifPanels);
+    convRoot.innerHTML = shownHtml(convPanels);
 
     updateTabUI();
 
@@ -1641,9 +1636,9 @@
       // L'onglet est appliqué à part, AVANT le garde-fou ci-dessous : il ne compte pas comme « préférence de volets » (sinon un
       // onglet seul enregistré ferait lire des listes vides comme « aucun volet replié », volets vides dépliés compris).
       if (row.Admin_onglet_actif === 'notif' || row.Admin_onglet_actif === 'conv') activeTab = row.Admin_onglet_actif;
+      CoreSharedFilters.apply('admin', row); // à part aussi : communs aux trois pages, ils ne disent rien des volets
       const hasSavedPreferences = !!(text(row.Admin_notif_repliees) || text(row.Admin_notif_masquees) ||
-        text(row.Admin_conv_repliees) || text(row.Admin_conv_masquees) ||
-        text(row.Admin_filtre_programme) || text(row.Admin_filtre_instance) || text(row.Admin_filtre_recherche));
+        text(row.Admin_conv_repliees) || text(row.Admin_conv_masquees));
       if (!hasSavedPreferences) return;
       pendingAdminPrefs = {
         notifCollapsed: new Set(decodeIdxList(row.Admin_notif_repliees)),
@@ -1652,22 +1647,9 @@
         convHidden: new Set(decodeIdxList(row.Admin_conv_masquees))
       };
       applyAdminPrefsToPanelState();
-      applyStoredAdminFilters(row);
     } catch (err) {
       console.warn('Chargement des préférences Administratif a échoué :', err.message);
     }
-  }
-
-  function applyStoredAdminFilters(row) {
-    // Ne pose que dataset.selectedValues : le résumé affiché dans le champ
-    // (input.value) est recalculé par le renderFilters() qui suit cet appel
-    // (window.renderAdministratif), pas besoin de le dupliquer ici.
-    const programmeInput = document.getElementById('admin-filter-programme');
-    if (programmeInput && row.Admin_filtre_programme) programmeInput.dataset.selectedValues = encodeColumnList(decodeColumnList(row.Admin_filtre_programme));
-    const instanceInput = document.getElementById('admin-filter-instance');
-    if (instanceInput && row.Admin_filtre_instance) instanceInput.dataset.selectedValues = encodeColumnList(decodeColumnList(row.Admin_filtre_instance));
-    const search = document.getElementById('admin-filter-search');
-    if (search && row.Admin_filtre_recherche) search.value = row.Admin_filtre_recherche;
   }
 
   // Applique pendingAdminPrefs aux volets déjà créés dans panelState (au cas où
@@ -1697,9 +1679,7 @@
       Admin_notif_masquees: collect('notif', 'hidden'),
       Admin_conv_repliees: collect('conv', 'collapsed'),
       Admin_conv_masquees: collect('conv', 'hidden'),
-      Admin_filtre_programme: encodeColumnList(multiComboValues('admin-filter-programme')),
-      Admin_filtre_instance: encodeColumnList(multiComboValues('admin-filter-instance')),
-      Admin_filtre_recherche: document.getElementById('admin-filter-search')?.value || ''
+      ...CoreSharedFilters.fields('admin')
     };
     try {
       await CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', PREFS_TABLE, prefsRowId, fields]]);
@@ -1858,7 +1838,7 @@
     renderFilters();
     updateViewToggle();
     render();
-    document.getElementById('admin-filter-search')?.addEventListener('input', () => { render(); saveAdministratifUserPreferencesSoon(); });
+    document.getElementById('admin-filter-search')?.addEventListener('input', () => { render(); CoreSharedFilters.share('admin'); saveAdministratifUserPreferencesSoon(); });
     document.getElementById('admin-clear-filters')?.addEventListener('click', () => {
       ['admin-filter-programme', 'admin-filter-instance'].forEach(id => {
         const input = document.getElementById(id);
@@ -1869,6 +1849,7 @@
       if (search) search.value = '';
       renderFilters();
       render();
+      CoreSharedFilters.share('admin');
       saveAdministratifUserPreferences();
     });
     document.getElementById('admin-toggle-view')?.addEventListener('click', () => {
@@ -1894,6 +1875,11 @@
   window.loadAdministratifUserPreferences = loadAdministratifUserPreferences;
   // Où en est un projet côté administratif (lu par la fiche projet, js/components/project-way.js) : les mêmes fonctions que les volets, jamais une seconde lecture des statuts.
   window.AdministratifStages = { notif: notifStageIndex, conv: convPanelIndex, needsConvention };
+  // Passer un projet à l'étape suivante, depuis la page To Do (23/12/2026) : les écritures d'ici, jamais une seconde version ailleurs.
+  window.AdministratifSteps = {
+    notif: projectId => { const project = projectById(projectId); return advanceNotif(projectId, project ? projectName(project) : 'ce projet'); },
+    conv: projectId => { const project = projectById(projectId); return project ? moveConv(projectId, convStageIndex(project) + 1) : undefined; }
+  };
   window.ensureAdministratifColumns = ensureAdministratifColumns;
   // Règles et popover exposés pour les tests.
   window.AdministratifConv = {

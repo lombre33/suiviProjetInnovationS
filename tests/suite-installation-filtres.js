@@ -126,13 +126,15 @@
       assertEqual(shown().length, 0, 'aucune carte');
       assertEqual(count('autre'), '0');
       assertEqual(count('diese'), '0');
-      assertTrue(!!document.querySelector('#install-zones .install-empty'), 'la page dit qu\'aucun projet ne correspond');
-      assertEqual(document.querySelectorAll('#install-zones .install-ms.is-done').length, 6, 'tous les jalons visibles sont vides (coche verte)');
+      assertTrue(!!document.querySelector('#install-zones [data-filters-empty]'), 'la page dit qu\'aucun projet ne correspond');
+      assertEqual(document.querySelectorAll('#install-zones .install-ms.is-done').length, 0, 'aucune coche verte « rien en attente » : c\'est le filtre qui cache les projets, pas le travail qui est fini');
     });
 
-    it('la recherche seule filtre sur l\'acronyme, pas sur le nom du projet', async function () {
+    it('la recherche seule filtre sur l\'acronyme et sur le titre, comme dans Projets (recherche partagée, 23/12/2026)', async function () {
       await loadFixtureState();
-      typeSearch('instruction'); // « Projet Instruction » est le nom d'INNOVX, pas son acronyme
+      typeSearch('instruction'); // « Projet Instruction » est le titre d'INNOVX
+      assertDeepEqual(shown(), ['INNOVX']);
+      typeSearch('introuvable');
       assertEqual(shown().length, 0);
       typeSearch('innov');
       assertDeepEqual(shown(), ['INNOVX']);
@@ -192,9 +194,9 @@
       await wait(30);
       const update = prefsUpdates().slice(-1)[0];
       assertTrue(!!update, 'la remise à zéro est enregistrée');
-      assertEqual(update.fields.Install_filtre_programme, '');
-      assertEqual(update.fields.Install_filtre_instance, '');
-      assertEqual(update.fields.Install_filtre_recherche, '');
+      assertEqual(update.fields.Filtre_programme, '');
+      assertEqual(update.fields.Filtre_instance, '');
+      assertEqual(update.fields.Filtre_recherche, '');
     });
 
     it('chaque choix de filtre est enregistré tout de suite sur la ligne de la personne', async function () {
@@ -207,9 +209,9 @@
       await wait(30);
       const update = prefsUpdates().slice(-1)[0];
       assertEqual(update.id, 1, 'la ligne partagée avec les autres pages');
-      assertEqual(update.fields.Install_filtre_programme, 'Programme A,Programme B');
-      assertEqual(update.fields.Install_filtre_instance, INSTANCE_LABEL);
-      assertEqual(update.fields.Install_filtre_recherche, '');
+      assertEqual(update.fields.Filtre_programme, 'Programme A,Programme B');
+      assertEqual(update.fields.Filtre_instance, INSTANCE_LABEL);
+      assertEqual(update.fields.Filtre_recherche, '');
       assertEqual(update.fields.Install_lieux, 'diese,autre', 'la bascule DIESE / AUTRE est enregistrée avec les filtres');
     });
 
@@ -224,7 +226,7 @@
       withHiddenDocument(() => document.dispatchEvent(new Event('visibilitychange')));
       await wait(30);
       assertEqual(prefsUpdates().length, 1, 'une seule écriture, déclenchée par le masquage de la page');
-      assertEqual(prefsUpdates()[0].fields.Install_filtre_recherche, 'con', 'avec le texte complet');
+      assertEqual(prefsUpdates()[0].fields.Filtre_recherche, 'con', 'avec le texte complet');
     });
 
     it('à la réouverture, les filtres enregistrés sont réappliqués : cartes filtrées, champs et listes à jour', async function () {
@@ -233,7 +235,7 @@
       window.__mockSetTable('Preferences_Widget', {
         id: [1], Email_utilisateur: [''],
         Install_lieux: [''], Install_plus: [''],
-        Install_filtre_programme: ['Programme A,Programme B'], Install_filtre_instance: [INSTANCE_LABEL], Install_filtre_recherche: ['con']
+        Filtre_programme: ['Programme A,Programme B'], Filtre_instance: [INSTANCE_LABEL], Filtre_recherche: ['con']
       });
       try { localStorage.setItem('suiviProjetInnovationS:prefsRowId', '1'); } catch (err) { /* ignore */ }
       await window.loadInstallationUserPreferences();

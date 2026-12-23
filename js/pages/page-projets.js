@@ -170,7 +170,7 @@
       if (filters.instances.length && !filters.instances.includes(instanceLabel(field(project, ['Instance_ratachee', 'Instance', 'Instances'])))) return false;
       if (filters.bailleurs && !CoreOpes.bailleurs(project).some(value => filters.bailleurs.includes(value))) return false;
       // Nom (acronyme, titre) OU type de la ligne : « prolongation » retrouve les prolongations (demande d'Antoine du 30/11/2026).
-      return !filters.search || normalized(text(project.Acronyme)).includes(filters.search) || normalized(text(project.Projet)).includes(filters.search) || matchesType(project, filters.search);
+      return !filters.search || CoreSharedFilters.matches(project, filters.search);
     }
   }
   // Un filtre est actif dès qu'un programme / une instance est coché ou qu'une recherche est saisie.
@@ -245,6 +245,7 @@
       setSelected: next => {
         document.getElementById(id).dataset.selectedValues = encodeColumnList(config.normalize ? config.normalize(next) : next);
         render();
+        CoreSharedFilters.share('projets');
         saveUserPreferences();
       }
     });
@@ -384,14 +385,9 @@
     // Ne pose que dataset.selectedValues : le résumé affiché dans le champ
     // (input.value) est recalculé par le renderFilters() qui suit cet appel
     // (window.renderProjectsKanban), pas besoin de le dupliquer ici.
-    const programmeInput = document.getElementById('filter-programme');
-    if (programmeInput && row.Filtre_programme) programmeInput.dataset.selectedValues = encodeColumnList(decodeColumnList(row.Filtre_programme));
-    const instanceInput = document.getElementById('filter-instance');
-    if (instanceInput && row.Filtre_instance) instanceInput.dataset.selectedValues = encodeColumnList(decodeColumnList(row.Filtre_instance));
+    CoreSharedFilters.apply('projets', row); // programme, instance, recherche : communs avec Administratif et Installation
     const bailleurInput = document.getElementById('filter-bailleur');
     if (bailleurInput && row.Filtre_bailleur) bailleurInput.dataset.selectedValues = encodeColumnList(decodeColumnList(row.Filtre_bailleur));
-    const search = document.getElementById('filter-search');
-    if (search && row.Filtre_recherche) search.value = row.Filtre_recherche;
   }
   // Colonne du filtre Bailleur : créée au mieux (au premier chargement qui la manque). Sans droit de structure, le filtre fonctionne mais n'est pas retenu.
   async function ensureBailleurPref() {
@@ -436,9 +432,7 @@
     const fields = {
       Kanban_colonnes_repliees: encodeColumnList(COLUMNS.filter(c => columnState[c.key].collapsed).map(c => c.key)),
       Kanban_colonnes_masquees: encodeColumnList(COLUMNS.filter(c => columnState[c.key].hidden).map(c => c.key)),
-      Filtre_programme: encodeColumnList(multiComboValues('filter-programme')),
-      Filtre_instance: encodeColumnList(multiComboValues('filter-instance')),
-      Filtre_recherche: document.getElementById('filter-search')?.value || ''
+      ...CoreSharedFilters.fields('projets')
     };
     if (bailleurPrefKnown) fields.Filtre_bailleur = encodeColumnList(multiComboValues('filter-bailleur')); // jamais écrite avant que Grist connaisse la colonne : un champ inconnu ferait rejeter toute l'écriture
     try {
@@ -452,7 +446,6 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveUserPreferencesSoon.flush(); }); // page masquée : on n'attend plus
   // Type de la ligne à côté du nom (Prolongation, Réattribution, Initiale, À qualifier…) : js/core/project-type.js. Sans ce module (page chargée seule), rien.
   function typeTag(project) { return window.CoreProjectType ? CoreProjectType.tagHtml(project) : ''; }
-  function matchesType(project, search) { return !!window.CoreProjectType && CoreProjectType.matches(project, search) && !!CoreProjectType.fold(search); }
   function card(project, info) {
     const holderValue = field(project, ['Porteur_1', 'Porteur', 'porteur_1']);
     const accompanistValue = field(project, ['Accompagnateur']);
@@ -527,7 +520,7 @@
     if (window.CoreAccess && typeof CoreAccess.addCheck === 'function') CoreAccess.addCheck('Kanban', accessCheck);
     renderFilters();
     render();
-    document.getElementById('filter-search')?.addEventListener('input', () => { render(); saveUserPreferencesSoon(); });
+    document.getElementById('filter-search')?.addEventListener('input', () => { render(); CoreSharedFilters.share('projets'); saveUserPreferencesSoon(); });
     document.getElementById('clear-filters')?.addEventListener('click', () => {
       ['filter-programme', 'filter-instance', 'filter-bailleur'].forEach(id => {
         const input = document.getElementById(id);
@@ -538,6 +531,7 @@
       if (search) search.value = '';
       renderFilters();
       render();
+      CoreSharedFilters.share('projets');
       saveUserPreferences();
     });
   }

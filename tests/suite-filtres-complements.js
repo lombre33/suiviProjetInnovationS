@@ -25,13 +25,13 @@
       name: 'Administratif', programme: 'admin-filter-programme', instance: 'admin-filter-instance', search: 'admin-filter-search', clear: 'admin-clear-filters',
       render: () => window.renderAdministratif(), load: () => window.loadAdministratifUserPreferences(),
       shown: () => Array.from(document.querySelectorAll('#admin-col-notif .project-acronym')).map(el => el.textContent),
-      cols: { programme: 'Admin_filtre_programme', instance: 'Admin_filtre_instance', search: 'Admin_filtre_recherche' }, kanbanFirst: true
+      cols: { programme: 'Filtre_programme', instance: 'Filtre_instance', search: 'Filtre_recherche' }, kanbanFirst: true
     },
     {
       name: 'Installation des fonds', programme: 'install-filter-programme', instance: 'install-filter-instance', search: 'install-filter-search', clear: 'install-clear-filters',
       render: () => window.renderInstallation(), load: () => window.loadInstallationUserPreferences(),
       shown: () => Array.from(document.querySelectorAll('#install-zones .install-acronym')).map(el => el.textContent),
-      cols: { programme: 'Install_filtre_programme', instance: 'Install_filtre_instance', search: 'Install_filtre_recherche' }, kanbanFirst: true
+      cols: { programme: 'Filtre_programme', instance: 'Filtre_instance', search: 'Filtre_recherche' }, kanbanFirst: true
     }
   ];
 

@@ -946,8 +946,8 @@
     return '<div class="pt pc ' + tone + (msgs.length ? ' flag' : '') + (isOpt ? ' opt' : '') + '" data-pt="' + p.id + '"' + (isSub ? ' data-sub="' + par.p.id + '"' : '') + '><div class="grip">'
       + (locked ? '<span class="gripbtn locked" title="' + lockTip + '">' + ic('dots', '', 'dots') + '</span>'
         : '<span class="gripbtn" draggable="true" data-drag="' + p.id + '" title="' + (isSub ? 'Glisser pour changer l\'ordre, ou entre deux points pour en faire un point' : 'Glisser pour changer l\'ordre, ou sur un autre point pour en faire un sous-point') + '">' + ic('dots', '', 'dots') + '</span>')
-      + '<span style="display:inline-flex;flex-direction:column"><button type="button" class="ibtn" style="height:14px;width:16px" aria-label="Monter le ' + kind + '" ' + (locked ? 'title="' + lockTip + '" disabled ' : (i === 0 ? 'title="Déjà en premier" disabled ' : '')) + da('pt-up', { id: p.id }) + '>' + ic('up', 'xs') + '</button>'
-      + '<button type="button" class="ibtn" style="height:14px;width:16px" aria-label="Descendre le ' + kind + '" ' + (locked ? 'title="' + lockTip + '" disabled ' : (i === n - 1 ? 'title="Déjà en dernier" disabled ' : '')) + da('pt-down', { id: p.id }) + '>' + ic('chevron', 'xs') + '</button></span></div>'
+      + '<span class="updn"><button type="button" class="ibtn" aria-label="Monter le ' + kind + '" ' + (locked ? 'title="' + lockTip + '" disabled ' : (i === 0 ? 'title="Déjà en premier" disabled ' : '')) + da('pt-up', { id: p.id }) + '>' + ic('up', 'xs') + '</button>'
+      + '<button type="button" class="ibtn" aria-label="Descendre le ' + kind + '" ' + (locked ? 'title="' + lockTip + '" disabled ' : (i === n - 1 ? 'title="Déjà en dernier" disabled ' : '')) + da('pt-down', { id: p.id }) + '>' + ic('chevron', 'xs') + '</button></span></div>'
       + timeCell
       // titre : toujours en entier (la zone grandit avec le texte, voir autosizeTitles)
       + '<div class="ttl">' + (isSub ? '<span class="subln" aria-hidden="true"></span>' : '')

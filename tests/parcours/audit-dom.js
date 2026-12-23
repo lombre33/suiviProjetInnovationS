@@ -9,6 +9,7 @@
  *                passait sur 4 lignes et la barre sortait de l'écran) ; garde-fou à largeurs multiples : tests/suite-entete-responsive.js ;
  *   coupe (libellé réduit à 0 px) : un texte dont le conteneur coupe tout (largeur < 4 px) n'est pas « coupé », il a disparu (« Total » de la liste du Dashboard à 1 000 px) ;
  *   grise      : tout ce qui est grisé dit pourquoi dans SON infobulle (`title` de l'élément ou de son <label>, pas son seul nom), et son texte se lit (≥ 4,5:1) : lot 2 de l'audit d'interface, 23/12/2026 ;
+ *   cible      : un bouton se vise : sa zone de clic (celle qui répond vraiment à la souris, pas son dessin) fait au moins 24 px de haut et de large, hors anciennes pages Finance et Annuaire (lot 2 de l'audit d'interface, 23/12/2026) ;
  *   nom        : un bouton, lien ou champ a un nom accessible ;
  *   id         : aucun identifiant en double dans la page ;
  *   impasse    : un message d'alerte ou de refus (role=alert / alertdialog) propose un bouton ou un lien qui règle le problème (règle d'Antoine, 08/12 : « zéro impasse ») ; un correctif du contrôle de gestion
@@ -127,6 +128,27 @@
     return found;
   };
 
+  // ---------- zones de clic ----------
+  // Les anciennes pages Finance (remplacées par Finance V2) et l'Annuaire (remplacé par celui de GFS) ne sont plus retouchés. Deux piles serrées sont assumées : les trois actions d'un point d'ordre du jour
+  // (03/12/2026, la ligne ne devait pas grandir) et les sous-étapes de l'UB (elles ouvrent une date, un clic à côté n'écrit rien).
+  const SMALL_ALLOWED = '#view-dashboard, #view-import-historique, #view-controle-gestion, #view-ope, #view-plan-engagement, #view-rh, #view-annuaire, .ih-ref, .in-pact, .admin-steps';
+  // La zone qui répond : on part du centre du bouton et on avance pixel par pixel tant que le navigateur rend ce bouton (un `::before` invisible compte, un voisin posé dessus aussi).
+  window.__smallTargets = function (root, allowed) {
+    const except = allowed === undefined ? SMALL_ALLOWED : allowed, seen = new Set(), out = [];
+    (root || document).querySelectorAll('button, summary, [role=button]').forEach(el => {
+      const box = el.getBoundingClientRect(); if (!visible(el) || box.width < 1 || (box.width >= 23.5 && box.height >= 23.5) || (except && el.closest(except))) return;
+      const sort = el.getAttribute('class') || el.id || el.tagName; if (seen.has(sort)) return;
+      const cx = box.left + box.width / 2, cy = box.top + box.height / 2;
+      if (cx < 24 || cy < 24 || cx > window.innerWidth - 24 || cy > window.innerHeight - 24) return;
+      const mine = (x, y) => { const top = document.elementFromPoint(x, y); return !!top && (top === el || el.contains(top)); };
+      if (!mine(cx, cy)) return; // sous une fenêtre ou un menu ouvert : hors sujet
+      const reach = (dx, dy) => { let n = 0; while (n < 24 && mine(cx + dx * (n + 0.5), cy + dy * (n + 0.5))) n += 0.5; return n; };
+      const w = Math.round(reach(-1, 0) + reach(1, 0)), h = Math.round(reach(0, -1) + reach(0, 1));
+      seen.add(sort); if (w < 23 || h < 23) out.push({ el, w, h });
+    });
+    return out;
+  };
+
   window.__auditDom = function (options) {
     const opts = Object.assign({ allowedColors: null, allowedSelector: null, allowedAlerts: null }, options || {});
     const problems = [];
@@ -202,6 +224,7 @@
       const painted = paintedColors(el), ratio = painted ? contrastRatio(painted.fore, painted.back) : 99;
       if (ratio < 4.5) add('grise', el, `texte grisé à ${ratio.toFixed(2)}:1 sur son fond (4,5 au moins)`);
     });
+    window.__smallTargets().forEach(hit => add('cible', hit.el, `zone de clic de ${hit.w} × ${hit.h} px : 24 au moins`));
     document.querySelectorAll('button, [role=button], a[href], input:not([type=hidden]), select, textarea').forEach(el => {
       if (!visible(el) || accessibleName(el)) return;
       add('nom', el, 'aucun nom accessible (ni texte, ni title, ni aria-label, ni label)');

@@ -8,9 +8,13 @@
    hauteur, et la vue lignes profite de toute la largeur. */
 
 .admin-filters #admin-toggle-view { margin-left:auto; }
-/* La recherche rétrécit (170 px, jamais moins de 150) plutôt que de renvoyer le bouton d'alerte à la ligne : à 1100 px la barre tenait sur 2 lignes (audit F5). */
-.admin-filters .filter-search { flex:0 1 170px; min-width:150px; }
-.admin-filters .filter-search input { min-width:0; width:100%; }
+/* Administratif regroupé (js/core/admin-group.js) : « Notifications | Conventions | Installation » et « Équipe | Moi » en tête des trois barres. Les champs rétrécissent, la barre reste sur UNE ligne. */
+.admin-scope .admin-tab.is-active { color:var(--accent-hover-ink); }
+.admin-filters .admin-tab, .install-filters .admin-tab, .todo-filters .admin-tab { padding:0 11px; }
+.admin-filters .filter-combo, .admin-filters .filter-search, .install-filters .filter-combo, .install-filters .filter-search { flex:0 1 170px; min-width:88px; }
+.admin-filters .filter-combo input, .admin-filters .filter-search input, .install-filters .filter-combo input, .install-filters .filter-search input { min-width:0; width:100%; text-overflow:ellipsis; }
+.admin-filters .filter-combo .combo-list, .install-filters .filter-combo .combo-list { min-width:230px; right:auto; } /* la liste reste large quand le champ est étroit */
+@media (min-width:881px) { .admin-filters:not(:has(.kanban-hidden-columns:not(.is-single):not([hidden]))), .install-filters { flex-wrap:nowrap; } } /* deux volets masqués ou plus : leurs pastilles passent dessous */
 /* UN volet masqué (le cas courant) : sa pastille occupe la place qui RESTE sur la barre (nom raccourci par « … », nom entier dans la bulle), elle ne la fait plus passer à deux lignes (de 58 à 100 px avant).
    À partir de deux, les pastilles gardent leur nom entier (« Convention… » trois fois ne dirait plus lequel est lequel), quitte à passer dessous. */
 .admin-filters .kanban-hidden-columns.is-single { flex:1 1 0; min-width:120px; flex-wrap:nowrap; }
@@ -18,7 +22,6 @@
 .admin-filters .is-single .kanban-restore-chip { flex:0 1 auto; min-width:0; overflow:hidden; }
 .admin-filters .is-single .kanban-restore-chip span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 @media (max-width:1262px) { .admin-filters .is-single .kanban-hidden-label { display:none; } }
-@media (max-width:1099px) { .admin-filters:has(.is-single:not([hidden])) .filter-combo input { min-width:0; width:150px; } } /* « Tous les programmes » reste entier */
 
 .admin-tabs { display:flex; gap:2px; flex:none; height:36px; align-items:center; background:var(--surface-sunken); border-radius:999px; padding:3px; }
 .admin-tab { appearance:none; border:0; background:transparent; height:30px; padding:0 14px; border-radius:999px; font:inherit; font-size:12px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; }
@@ -71,9 +74,9 @@
    la couleur de l'étape atteinte (bleu → orange → vert), assez foncée pour un texte blanc lisible. */
 .admin-partners { display:flex; flex-wrap:wrap; gap:8px 14px; }
 .mode-rows .admin-partners { flex:0 0 280px; min-width:0; }
-.admin-partner-col { display:flex; flex-direction:column; gap:2px; width:128px; flex:none; }
-.mode-rows .admin-partner-col { width:118px; }
-.admin-partner-pill { display:flex; flex-direction:column; gap:1px; width:100%; flex:none; }
+.admin-partner-col { display:flex; flex-direction:column; gap:2px; width:136px; flex:none; }
+.mode-rows .admin-partner-col { width:124px; }
+.admin-partner-pill { display:flex; flex-direction:column; width:100%; flex:none; }
 /* Sous-étapes de l'UB (10/11/2026, maquette variante A) : une pastille par sous-étape sous
    le statut de l'UB — pointillée et grise sans date, bleue avec « jj/mm » une fois faite. */
 .admin-steps { display:flex; flex-direction:column; gap:2px; margin-top:1px; }
@@ -93,8 +96,9 @@
 .admin-step-mail.is-busy { opacity:.5; cursor:progress; }
 .admin-partner-top { display:flex; align-items:center; justify-content:space-between; gap:6px; }
 .admin-partner-name { font-size:11px; line-height:11px; font-weight:800; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.admin-partner-segs { display:flex; width:100%; height:14px; border-radius:999px; overflow:hidden; background:var(--surface-sunken); box-shadow:inset 0 0 0 1px var(--border); }
-.admin-partner-seg { all:unset; box-sizing:border-box; flex:1 1 auto; min-width:0; height:100%; padding:0 2px; background:transparent; color:var(--text-muted); font-size:11px; font-weight:700; line-height:14px; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; transition:background .18s ease, color .18s ease; }
+/* 24 px de haut et trois mots entiers (23/12/2026) : à 14 px de haut et 118 de large, on lisait « R… Signat… Sig… » et on visait un trait, alors qu'un clic écrit tout de suite dans Grist. */
+.admin-partner-segs { display:flex; width:100%; height:24px; border-radius:999px; overflow:hidden; background:var(--surface-sunken); box-shadow:inset 0 0 0 1px var(--border); }
+.admin-partner-seg { all:unset; box-sizing:border-box; flex:1 1 auto; min-width:0; height:100%; padding:0 2px; background:transparent; color:var(--text-muted); font-size:11px; font-weight:700; line-height:24px; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; transition:background .18s ease, color .18s ease; }
 .admin-partner-seg:first-child { padding-left:5px; }
 .admin-partner-seg:last-child { padding-right:5px; }
 /* Une seule barre continue : les segments remplis fusionnent en un seul aplat de couleur, un filet très discret ne marque que les limites des segments vides. */
@@ -232,7 +236,8 @@ a.admin-icon-btn { color:var(--accent-hover-ink); }
 .admin-pop-btn:hover { border-color:var(--accent); color:var(--accent-hover-ink); background:var(--accent-soft); }
 .admin-pop-btn.is-primary { border-color:var(--accent); background:var(--accent); color:#fff; }
 .admin-pop-btn.is-primary:hover:not(:disabled) { background:var(--accent-hover); color:#fff; }
-.admin-pop-link { all:unset; cursor:pointer; font-size:12px; font-weight:700; color:var(--accent-hover-ink); text-decoration:underline; text-underline-offset:2px; }
+.admin-pop-link { all:unset; position:relative; cursor:pointer; font-size:12px; font-weight:700; color:var(--accent-hover-ink); text-decoration:underline; text-underline-offset:2px; }
+.admin-pop-link::before { content:""; position:absolute; inset:-5px -2px; } /* zone de clic de 24 px */
 .admin-pop-link:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .admin-pop-visa { display:flex; flex-direction:column; gap:8px; width:280px; max-width:100%; }
 .admin-pop-visa .admin-field-label { margin:0; }
@@ -268,8 +273,8 @@ a.admin-icon-btn { color:var(--accent-hover-ink); }
    responsables ou 2 + « +N », les libellés « Commentaire · Next step » et « Dernière action » écrits UNE fois dans le bandeau du
    volet (--cv-* partagés avec la grille des cartes), « Transmise au porteur le » en infobulle. Réservé à #admin-col-conv :
    Notifications et To Do gardent leur mise en page. Vue cartes inchangée. */
-#admin-col-conv { --cv-grip:18px; --cv-id:176px; --cv-st:250px; --cv-last:128px; --cv-doc:188px; --cv-gap:10px; }
-@media (max-width:1248px) { #admin-col-conv { --cv-id:150px; --cv-st:226px; --cv-last:120px; --cv-doc:164px; } }
+#admin-col-conv { --cv-grip:18px; --cv-id:176px; --cv-st:262px; --cv-last:128px; --cv-doc:188px; --cv-gap:10px; }
+@media (max-width:1248px) { #admin-col-conv { --cv-id:150px; --cv-st:262px; --cv-last:120px; --cv-doc:148px; } }
 .admin-panel-tools { display:contents; }
 
 #admin-col-conv .mode-rows .admin-card-conv {
@@ -291,7 +296,7 @@ a.admin-icon-btn { color:var(--accent-hover-ink); }
 #admin-col-conv .mode-rows .admin-signed-cell { grid-area:sig; width:100%; justify-content:flex-end; gap:6px; }
 
 /* Statuts : l'UB à gauche (avec ses sous-étapes), les autres établissements empilés à droite. */
-#admin-col-conv .mode-rows .admin-partners { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); column-gap:8px; row-gap:5px; align-content:center; align-items:start; }
+#admin-col-conv .mode-rows .admin-partners { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); column-gap:8px; row-gap:5px; align-content:center; align-items:start; margin-block:-4px; } /* la barre prend sur la marge de la carte : la carte ne grandit pas */
 #admin-col-conv .mode-rows .admin-partner-col { width:auto; min-width:0; }
 #admin-col-conv .mode-rows .admin-partner-col:first-child { grid-column:1; grid-row:1 / span 2; } /* 2 partenaires au plus : span 6 ajoutait 4 lignes vides, donc 4 × 5 px d'interlignes, à la hauteur de la carte */
 #admin-col-conv .mode-rows .admin-partner-col:not(:first-child) { grid-column:2; }

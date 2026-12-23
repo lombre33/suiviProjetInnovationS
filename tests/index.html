@@ -22,7 +22,7 @@
 <div id="app-dom">
   <div id="toast" class="toast hidden"></div>
   <div class="hist" role="group" aria-label="Historique de navigation"><button type="button" id="btn-hist-back" class="hist-btn" disabled aria-label="Précédent (Alt+←)" title="Précédent (Alt+←)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" id="btn-hist-forward" class="hist-btn" disabled aria-label="Suivant (Alt+→)" title="Suivant (Alt+→)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
-  <nav class="nav"><button id="btn-projects" class="nav-btn active" data-view="view-projects">Projets</button><button class="nav-btn" data-view="view-administratif">Administratif</button><button class="nav-btn" data-view="view-installation-fonds">Installation des fonds</button><button class="nav-btn" data-view="view-todo">To Do</button></nav>
+  <nav class="nav"><button id="btn-projects" class="nav-btn active" data-view="view-projects">Projets</button><button class="nav-btn" data-view="view-administratif">Administratif</button></nav>
   <button id="btn-instances" class="nav-btn" data-view="view-instances">Instances</button>
   <button id="btn-dashboard" class="nav-btn" data-view="view-dashboard">Finance</button><button id="btn-finance-v2" class="nav-btn" data-view="view-finance-v2">Finance V2</button><div id="subnav" class="subnav" hidden><nav class="subnav-tabs" aria-label="Finance : Dashboard, import UB Invest, contrôle de gestion, OPE, plan d'engagement, RH"><button type="button" class="subnav-btn" data-subnav="dashboard">Dashboard</button><button type="button" class="subnav-btn" data-subnav="import" title="Raccourci : Alt+Maj+I">Import UB Invest</button><button type="button" class="subnav-btn" data-subnav="cg" title="Raccourci : Alt+Maj+G">Contrôle de gestion</button><button type="button" class="subnav-btn" data-subnav="ope">OPE</button><button type="button" class="subnav-btn" data-subnav="plan" data-short="Plan">Plan d'engagement</button><button type="button" class="subnav-btn" data-subnav="rh">RH</button></nav><div class="subnav-fin" role="group" aria-label="Financeur" title="Financeur : le même choix sur toutes les pages Finance, retenu par utilisateur"><span class="subnav-fin-lbl">Financeur</span><button type="button" class="subnav-btn" data-subnav-fin="inn" aria-pressed="true" title="OPE dont le bailleur est InnovationS (valeur par défaut)">InnovationS</button><button type="button" class="subnav-btn" data-subnav-fin="idex" aria-pressed="false" title="OPE dont le bailleur est Idex (ou un autre que InnovationS)">Idex</button><button type="button" class="subnav-btn" data-subnav-fin="both" aria-pressed="false" title="Toutes les OPE, tous financeurs">Les deux</button></div><div class="subnav-neg" role="group" aria-label="Montants négatifs"></div></div>
   <button class="nav-btn" data-view="view-annuaire">Annuaire</button>
@@ -52,16 +52,18 @@
 
   <section id="view-administratif" class="view">
   <div class="project-filters admin-filters" role="search" aria-label="Filtres Administratif">
-    <div class="admin-tabs" role="tablist" aria-label="Notifications ou Conventions">
+    <div class="admin-tabs" role="tablist" aria-label="Notifications, Conventions ou Installation">
       <button type="button" class="admin-tab is-active" data-admin-tab="notif" role="tab" aria-selected="true">Notifications</button>
       <button type="button" class="admin-tab" data-admin-tab="conv" role="tab" aria-selected="false">Conventions</button>
+      <button type="button" class="admin-tab" data-group-go="install" role="tab" aria-selected="false">Installation</button>
     </div>
+    <div class="admin-tabs admin-scope" role="group" aria-label="Voir les dossiers de l'équipe ou mes tâches"><button type="button" class="admin-tab is-active" data-group-go="team" aria-pressed="true">Équipe</button><button type="button" class="admin-tab" data-group-go="mine" aria-pressed="false">Moi</button></div>
     <label class="filter-combo"><span class="visually-hidden">Programme</span>
-      <input id="admin-filter-programme" type="search" placeholder="Tous les programmes" autocomplete="off" role="combobox" aria-controls="admin-filter-programme-list" aria-autocomplete="list">
+      <input id="admin-filter-programme" type="search" placeholder="Programme" autocomplete="off" role="combobox" aria-controls="admin-filter-programme-list" aria-autocomplete="list">
       <span id="admin-filter-programme-list" class="combo-list" role="listbox" hidden></span>
     </label>
     <label class="filter-combo"><span class="visually-hidden">Instance</span>
-      <input id="admin-filter-instance" type="search" placeholder="Toutes les instances" autocomplete="off" role="combobox" aria-controls="admin-filter-instance-list" aria-autocomplete="list">
+      <input id="admin-filter-instance" type="search" placeholder="Instance" autocomplete="off" role="combobox" aria-controls="admin-filter-instance-list" aria-autocomplete="list">
       <span id="admin-filter-instance-list" class="combo-list" role="listbox" hidden></span>
     </label>
     <label class="filter-search"><span class="visually-hidden">Recherche</span><input id="admin-filter-search" type="search" placeholder="Acronyme…" autocomplete="off"></label>
@@ -77,16 +79,18 @@
 
   <section id="view-installation-fonds" class="view" aria-label="Installation des fonds">
     <div class="project-filters install-filters" role="search" aria-label="Filtres Installation des fonds">
+      <div class="admin-tabs" role="tablist" aria-label="Notifications, Conventions ou Installation"><button type="button" class="admin-tab" data-group-go="notif" role="tab" aria-selected="false">Notifications</button><button type="button" class="admin-tab" data-group-go="conv" role="tab" aria-selected="false">Conventions</button><button type="button" class="admin-tab is-active" data-group-go="install" role="tab" aria-selected="true">Installation</button></div>
+      <div class="admin-tabs admin-scope" role="group" aria-label="Voir les dossiers de l'équipe ou mes tâches"><button type="button" class="admin-tab is-active" data-group-go="team" aria-pressed="true">Équipe</button><button type="button" class="admin-tab" data-group-go="mine" aria-pressed="false">Moi</button></div>
       <div class="install-lieu-toggle" role="group" aria-label="Lieu d'installation de la ligne OPE">
         <button type="button" class="install-lieu-btn is-diese is-on" data-install-lieu="diese" aria-pressed="true"><span class="install-lieu-dot" aria-hidden="true"></span>DIESE<span class="install-lieu-count"></span></button>
         <button type="button" class="install-lieu-btn is-autre is-on" data-install-lieu="autre" aria-pressed="true"><span class="install-lieu-dot" aria-hidden="true"></span>AUTRE<span class="install-lieu-count"></span></button>
       </div>
       <label class="filter-combo"><span class="visually-hidden">Programme</span>
-        <input id="install-filter-programme" type="search" placeholder="Tous les programmes" autocomplete="off" role="combobox" aria-controls="install-filter-programme-list" aria-autocomplete="list">
+        <input id="install-filter-programme" type="search" placeholder="Programme" autocomplete="off" role="combobox" aria-controls="install-filter-programme-list" aria-autocomplete="list">
         <span id="install-filter-programme-list" class="combo-list" role="listbox" hidden></span>
       </label>
       <label class="filter-combo"><span class="visually-hidden">Instance</span>
-        <input id="install-filter-instance" type="search" placeholder="Toutes les instances" autocomplete="off" role="combobox" aria-controls="install-filter-instance-list" aria-autocomplete="list">
+        <input id="install-filter-instance" type="search" placeholder="Instance" autocomplete="off" role="combobox" aria-controls="install-filter-instance-list" aria-autocomplete="list">
         <span id="install-filter-instance-list" class="combo-list" role="listbox" hidden></span>
       </label>
       <label class="filter-search"><span class="visually-hidden">Recherche</span><input id="install-filter-search" type="search" placeholder="Acronyme…" autocomplete="off"></label>
@@ -116,6 +120,7 @@
         <button type="button" class="admin-tab" data-todo-tab="conv" role="tab" aria-selected="false">Conventions</button>
         <button type="button" class="admin-tab" data-todo-tab="install" role="tab" aria-selected="false">Installation</button>
       </div>
+      <div class="admin-tabs admin-scope" role="group" aria-label="Voir les dossiers de l'équipe ou mes tâches"><button type="button" class="admin-tab" data-group-go="team" aria-pressed="false">Équipe</button><button type="button" class="admin-tab is-active" data-group-go="mine" aria-pressed="true">Moi</button></div>
       <select id="todo-view-select" class="todo-view-select" aria-label="Afficher les tâches de"></select>
       <button id="todo-reset" class="filter-reset" type="button" aria-label="Revenir à mes tâches" title="Revenir à mes tâches" hidden><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"></svg></button>
       <span id="todo-count" class="todo-count"></span>

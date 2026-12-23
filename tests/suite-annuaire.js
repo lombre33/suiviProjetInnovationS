@@ -710,7 +710,7 @@
     it('changer de page ferme la fiche (elle est hors de la vue)', async function () {
       await load();
       openFiche(1);
-      click(document.querySelector('.nav-btn[data-view="view-todo"]'));
+      click(document.querySelector('.nav-btn[data-view="view-projects"]'));
       assertEqual(drawer(), null);
       unload();
     });

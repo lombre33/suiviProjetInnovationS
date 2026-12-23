@@ -381,4 +381,91 @@
       assertFalse(panel('Archivee').classList.contains('is-collapsed'), 'SIGNEX archivée : volet avec tâche déplié');
     });
   });
+
+  // 23/12/2026 (parcours plus fluide, « To Do qui fait la tâche ») : passer un projet à l'étape suivante se fait sur la carte, sans changer de page.
+  describe('To Do — la tâche se fait sur la carte (« Suivant », « Rédiger »)', function () {
+    const TABS = {
+      notif: { table: 'Notifications', col: 'notifications_Statut', set: (id, value) => { const row = window.CoreState.getTable('Notifications').find(r => Number(r.Projet && r.Projet.id || r.Projet) === id); row.notifications_Statut = value; } },
+      conv: { table: 'Projets', col: 'Conventions_statut', set: (id, value) => { project(id).Conventions_statut = value; } },
+      install: { table: 'Projets', col: 'Jalon_installation_fonds', set: (id, value) => { project(id).Jalon_installation_fonds = value; } }
+    };
+    const innovx = () => window.CoreState.getTable('Projets').find(p => p.Acronyme === 'INNOVX');
+    const writes = () => window.__TEST_CALLS__.filter(c => /Record/.test(c.type) && c.table !== 'Preferences_Widget');
+    const cardOf = acronym => cardByAcronym(document.getElementById('todo-panels'), acronym);
+    const next = acronym => { const card = cardOf(acronym); return card && card.querySelector('[data-todo-next]'); };
+    const toasts = () => document.getElementById('toast').textContent;
+    async function fresh(tab) { await loadFixtureState(); window.TodoTesting.resetPanelState(); showAll(tab); }
+
+    Object.keys(TABS).forEach(tab => it(`onglet ${tab} : à chaque étape, un clic écrit la suivante (une seule colonne d'étape), la carte change de volet, un message le dit ; rien à la dernière étape`, async function () {
+      await fresh(tab);
+      const spec = TABS[tab], stages = window.TodoTesting.stages(tab);
+      for (let at = 0; at < stages.length; at++) {
+        spec.set(innovx().id, stages[at]); window.renderTodo();
+        const button = next('INNOVX');
+        if (at === stages.length - 1) { assertFalse(!!button, 'aucun « Suivant » à la dernière étape'); continue; }
+        const bare = stages[at + 1].replace(/^\d+\)\s*/, '');
+        assertTrue(button.title.includes('INNOVX') && button.title.includes(bare), `l'infobulle dit l'étape visée : ${button.title}`);
+        const before = writes().length;
+        fireMouse(button, 'click'); await wait(20);
+        const made = writes().slice(before), step = made.filter(c => spec.col in c.fields);
+        assertEqual(step.length, 1, 'une écriture'); assertEqual(step[0].table, spec.table); assertEqual(step[0].fields[spec.col], stages[at + 1]);
+        assertTrue(cardOf('INNOVX').closest('.admin-panel').querySelector('h4').textContent.startsWith(bare), `la carte est dans « ${bare} »`);
+        assertTrue(/INNOVX/.test(toasts()), `un message visible : ${toasts()}`);
+      }
+    }));
+
+    it('écriture refusée : l\'erreur est dite, la carte reste où elle est, le bouton est de nouveau prêt', async function () {
+      for (const tab of Object.keys(TABS)) {
+        await fresh(tab);
+        TABS[tab].set(innovx().id, window.TodoTesting.stages(tab)[0]); window.renderTodo();
+        const api = window.CoreGrist.gristInstance.docApi, real = api.applyUserActions, home = cardOf('INNOVX').closest('.admin-panel').querySelector('h4').textContent;
+        api.applyUserActions = () => Promise.reject(new Error('Blocked by table update access rules'));
+        try { fireMouse(next('INNOVX'), 'click'); await wait(20); } finally { api.applyUserActions = real; }
+        assertEqual(cardOf('INNOVX').closest('.admin-panel').querySelector('h4').textContent, home, tab);
+        assertFalse(next('INNOVX').disabled, tab);
+        assertTrue(/chec/.test(toasts()), `${tab} : ${toasts()}`);
+      }
+    });
+
+    it('double-clic : une seule étape, et jamais celle du projet venu sous la souris', async function () {
+      await fresh('install');
+      TABS.install.set(innovx().id, window.TodoTesting.stages('install')[0]); window.renderTodo();
+      const before = writes().length, button = next('INNOVX');
+      fireMouse(button, 'click'); fireMouse(button, 'click'); await wait(20);
+      const other = document.querySelector('#todo-panels [data-todo-next]');
+      other.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 })); await wait(20);
+      assertEqual(writes().length - before, 1);
+    });
+
+    it('l\'installation avancée depuis To Do ne touche pas aux réglages de la page Installation', async function () {
+      await fresh('install');
+      TABS.install.set(innovx().id, window.TodoTesting.stages('install')[3]); window.renderTodo();
+      const before = prefsUpdates().length;
+      fireMouse(next('INNOVX'), 'click'); await wait(20);
+      assertFalse(prefsUpdates().slice(before).some(c => Object.keys(c.fields).some(col => /^Install/.test(col))));
+    });
+
+    it('Ctrl+Z remet l\'étape d\'avant', async function () {
+      await fresh('conv');
+      TABS.conv.set(innovx().id, window.TodoTesting.stages('conv')[0]); window.renderTodo();
+      fireMouse(next('INNOVX'), 'click'); await wait(30);
+      assertTrue(window.CoreUndo.canUndo());
+      await window.CoreUndo.undo(); await wait(20);
+      const last = window.__TEST_CALLS__.filter(c => c.table === 'Projets' && c.fields && 'Conventions_statut' in c.fields).slice(-1)[0];
+      assertEqual(last.fields.Conventions_statut, window.TodoTesting.stages('conv')[0]);
+    });
+
+    it('« Rédiger » n\'existe que dans Notifications et porte le projet de sa ligne', async function () {
+      for (const tab of Object.keys(TABS)) {
+        await fresh(tab);
+        const cards = Array.from(document.querySelectorAll('#todo-panels .todo-card'));
+        assertTrue(cards.length > 0, tab);
+        cards.forEach(card => {
+          const button = card.querySelector('[data-redact-notif]');
+          assertEqual(!!button, tab === 'notif', tab);
+          if (button) assertEqual(button.dataset.redactNotif, card.querySelector('[data-open-project]').dataset.openProject);
+        });
+      }
+    });
+  });
 })();

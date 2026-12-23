@@ -22,7 +22,7 @@
 .dp-day.is-sel { background:var(--accent,#2f6fed); border-color:var(--accent,#2f6fed); color:#fff; font-weight:800; }
 .dp-day:focus-visible, .dp-nav:focus-visible, .dp-link:focus-visible { outline:2px solid var(--accent,#2f6fed); outline-offset:1px; }
 .dp-foot { display:flex; justify-content:space-between; margin-top:6px; padding-top:6px; border-top:1px solid var(--border,#dde2ea); }
-.dp-link { padding:4px 6px; border:0; border-radius:6px; background:transparent; color:var(--accent-hover-ink,#2558c4); font-size:12px; font-weight:700; cursor:pointer; }
+.dp-link { min-height:24px; padding:4px 6px; border:0; border-radius:6px; background:transparent; color:var(--accent-hover-ink,#2558c4); font-size:12px; font-weight:700; cursor:pointer; }
 .dp-link:hover { background:var(--accent-soft,#e8f0fe); }
 @media (prefers-reduced-motion: no-preference) { .dp-pop { animation:dp-in .1s ease-out; } }
 @keyframes dp-in { from { opacity:0; transform:translateY(-3px); } to { opacity:1; transform:none; } }

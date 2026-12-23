@@ -39,7 +39,7 @@
     { view: 'view-controle-gestion', attr: 'data-cg-srow' }
   ];
   const controlSelector = () => [...TAB_GROUPS, ...OPEN_ROWS].map(item => `[${item.attr}]`).join(',');
-  const PAGE_NAMES = { 'view-import-historique': 'Import UB Invest', 'view-controle-gestion': 'Contrôle de gestion', 'view-ope': 'OPE', 'view-plan-engagement': 'Plan d\'engagement', 'view-rh': 'RH', 'view-project': 'Projet' };
+  const PAGE_NAMES = { 'view-todo': 'Mes tâches', 'view-import-historique': 'Import UB Invest', 'view-controle-gestion': 'Contrôle de gestion', 'view-ope': 'OPE', 'view-plan-engagement': 'Plan d\'engagement', 'view-rh': 'RH', 'view-project': 'Projet' };
 
   const $ = id => document.getElementById(id);
   const clean = text => String(text || '').replace(/\s+/g, ' ').trim();
@@ -123,6 +123,8 @@
       if (page && typeof page.open === 'function') await page.open();
       return;
     }
+    const app = global.SuiviApp;
+    if (global.AdminGroup && global.AdminGroup.has(view) && app && app.goToView) { app.goToView(view); return; } // l'entrée « Administratif » ramène à la dernière page du groupe, pas forcément à celle-ci
     const tab = document.querySelector(`.nav-btn[data-view="${esc(view)}"]`);
     if (tab) { tab.click(); return; }
     if (global.SuiviApp && global.SuiviApp.showView) global.SuiviApp.showView(view);

@@ -24,7 +24,7 @@
 .kanban-column-header { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:12px 14px; background:var(--surface); border-bottom:1px solid var(--border); }
 .kanban-column-header h3 { margin:0; font-size:13px; font-weight:800; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .kanban-column-actions { display:flex; align-items:center; gap:4px; flex:none; }
-.kanban-icon-btn { width:24px; height:24px; padding:0; border:none; background:transparent; border-radius:6px; display:flex; align-items:center; justify-content:center; color:var(--text-faint); cursor:pointer; }
+.kanban-icon-btn { flex:none; width:24px; height:24px; padding:0; border:none; background:transparent; border-radius:6px; display:flex; align-items:center; justify-content:center; color:var(--text-faint); cursor:pointer; }
 .kanban-icon-btn:hover { background:var(--surface-sunken); color:var(--text); }
 .kanban-icon-btn svg { display:block; transition:transform .15s ease; }
 .kanban-column.is-collapsed [data-toggle-collapse] svg { transform:rotate(-90deg); }

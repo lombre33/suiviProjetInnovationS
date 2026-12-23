@@ -14,7 +14,7 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 /* Choix de l'instance : boutons radio (instances principales) + icône « Autres instances » ; l'instance choisie est le badge bleu. */
 .in-instsw{display:inline-flex;align-items:center;gap:2px;background:var(--sunken);border-radius:999px;padding:2px}
 .in-inst-badge,.in-inst-opt{display:inline-flex;align-items:center;height:28px;padding:0 12px;border:0;border-radius:999px;font:inherit;font-weight:800;font-size:12px;white-space:nowrap}
-.in-inst-badge{background:var(--accent);color:#fff;cursor:default}
+.in-root .in-inst-badge{background:var(--accent);color:#fff;cursor:default} /* `.in-root button{color:inherit}` est plus fort qu'une classe seule : le nom de l'instance choisie s'écrivait en noir sur le bleu */
 .in-inst-opt{background:transparent;color:var(--muted);cursor:pointer}
 .in-inst-opt:hover{color:var(--text);background:var(--surface)}
 .in-instsw .in-ibtn{width:28px;height:28px}
@@ -219,6 +219,11 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-grip{display:inline-flex;align-items:center}
 .in-gripbtn{display:inline-flex;align-items:center;justify-content:center;width:16px;height:30px;cursor:grab;border-radius:6px;color:var(--muted)}
 .in-gripbtn:hover{background:var(--sunken);color:var(--text)}
+/* Flèches « Monter / Descendre » : le dessin reste à 14 px l'un sous l'autre, la zone de clic fait 24 px, prise sur la marge de la carte (23/12/2026). */
+.in-updn{display:inline-flex;flex-direction:column}
+.in-updn>.in-ibtn{position:relative;width:16px;height:14px}
+.in-updn>.in-ibtn::before{content:"";position:absolute;inset:-10px -4px 0}
+.in-updn>.in-ibtn+.in-ibtn::before{inset:0 -4px -10px}
 .in-ptime{font-weight:800;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;display:inline-grid;grid-template-columns:auto auto;align-items:center;column-gap:4px;line-height:1.2}
 /* Heures empilées (Antoine 27/11 : la partie gauche prenait trop de place) : début en gras, fin dessous plus discrète ; le tiret reste dans le texte (lecteurs d'écran, tests) mais ne s'affiche plus. */
 .in-ptime>b{grid-area:1/1;font-weight:inherit}
@@ -301,7 +306,7 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-group.in-sjrow .in-tag.in-sj{display:block;flex:0 1 auto;min-width:34px;max-width:100%}
 /* « .in-empty » sert aussi aux listes vides (cadre de 18 px) : sans ceci, les heures vides du créneau gonflaient la ligne. */
 .in-tp.in-empty{padding:0 10px;border-radius:999px;text-align:left;background:var(--surface)}
-.in-hsort{white-space:nowrap;display:inline-flex;align-items:center;gap:3px;border:0;background:transparent;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;cursor:pointer;padding:2px 4px;margin:-2px -4px;border-radius:6px}
+.in-hsort{white-space:nowrap;display:inline-flex;align-items:center;gap:3px;min-height:24px;border:0;background:transparent;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;cursor:pointer;padding:2px 4px;margin:-5px -4px;border-radius:6px}
 .in-hsort:hover{background:var(--tint-1,rgba(20,28,46,.07));color:var(--text)}
 .in-hsort.in-on{color:var(--accent-h-ink)}
 .in-grow.in-head{background:var(--sunken);font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:6px 12px;border-radius:12px 12px 0 0}
@@ -469,7 +474,7 @@ body.in-plein-body .container{max-width:none;padding:0;min-height:0}
    du titre : les colonnes (sous-grille) restent alignées avec celles des points, et un sous-point reste sur une seule ligne. */
 .in-ttl{display:flex;align-items:center;gap:4px;min-width:0}
 .in-ttl>.in-ptitle{flex:1 1 auto;width:auto;min-width:0}
-.in-subtog{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:2px;height:22px;min-width:22px;padding:0 4px;border:1px dashed var(--border2);border-radius:999px;background:transparent;color:var(--muted);font-size:11px;font-weight:800;cursor:pointer}
+.in-subtog{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:2px;height:24px;min-width:24px;padding:0 4px;border:1px dashed var(--border2);border-radius:999px;background:transparent;color:var(--muted);font-size:11px;font-weight:800;cursor:pointer}
 .in-subtog svg{transform:rotate(-90deg);transition:transform .12s}
 .in-subtog.in-on svg{transform:none}
 .in-subtog:hover{background:var(--sunken);color:var(--text)}
@@ -496,7 +501,7 @@ body.in-plein-body .container{max-width:none;padding:0;min-height:0}
 
 /* Notes à la main d'un point (01/12/2026) : une icône en bout de la cellule du titre (pointillée = vide, pleine = une note existe), une ligne pleine
    largeur sous le point quand on l'ouvre. Fermée, elle ne prend aucune hauteur. */
-.in-notetog{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;height:22px;width:22px;padding:0;border:1px dashed var(--border2);border-radius:999px;background:transparent;color:var(--muted);cursor:pointer}
+.in-notetog{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;height:24px;width:24px;padding:0;border:1px dashed var(--border2);border-radius:999px;background:transparent;color:var(--muted);cursor:pointer}
 .in-notetog:hover{background:var(--sunken);color:var(--text)}
 .in-notetog.in-has{border-style:solid;border-color:var(--accent-sb);color:var(--accent-h-ink)}
 .in-notetog.in-on{border-style:solid;background:var(--accent-s);border-color:var(--accent-sb);color:var(--accent-h-ink)}
@@ -716,7 +721,7 @@ select.in-inp{padding-right:28px}
 .in-rcbar1{border-left:2px dotted var(--link)}
 .in-rclane{border-left:2px dotted var(--link)}
 /* sous-points repliés par défaut : un petit bouton « n ▸ » à droite de la ligne du point (le nombre de sous-points), qui prend sa place dans la ligne sans la grandir */
-.in-root .in-rcsubt{flex:none;display:inline-flex;align-items:center;gap:1px;height:22px;margin-left:6px;padding:0 5px 0 8px;border:1px solid var(--border2);border-radius:999px;background:var(--surface);color:var(--muted);font-size:11px;font-weight:800;cursor:pointer}
+.in-root .in-rcsubt{flex:none;display:inline-flex;align-items:center;gap:1px;height:24px;margin-left:6px;padding:0 5px 0 8px;border:1px solid var(--border2);border-radius:999px;background:var(--surface);color:var(--muted);font-size:11px;font-weight:800;cursor:pointer}
 .in-root .in-rcsubt:hover{background:var(--sunken);color:var(--text)}
 .in-rcsubt svg{transition:transform .15s}
 .in-rcsubt.in-shut svg{transform:rotate(-90deg)}
@@ -798,7 +803,8 @@ button.in-pgm:hover,button.in-pgm.in-on{border-color:var(--pg-fg,var(--muted))}
 .in-pgm.in-pc3{--pg-bg:#fce7f3;--pg-fg:#9d174d}
 .in-pgm.in-pc4{--pg-bg:#ede9fe;--pg-fg:#5b21b6}
 .in-pgm.in-pc5{--pg-bg:#ccfbf1;--pg-fg:#115e59}
-.in-pprog .in-pgadd{width:22px;height:18px;min-width:0;padding:0;background:var(--surface);opacity:0}
+.in-pprog .in-pgadd{position:relative;width:24px;height:18px;min-width:0;padding:0;background:var(--surface);opacity:0}
+.in-pprog .in-pgadd::before{content:"";position:absolute;inset:-4px -1px}
 .in-pt:hover .in-pprog .in-pgadd,.in-pt:focus-within .in-pprog .in-pgadd,.in-pprog.in-open .in-pgadd{opacity:1}
 .in-mi-main.in-pgrow{flex-direction:row;align-items:center;gap:8px}
 .in-mi .in-pgm{border-color:transparent}

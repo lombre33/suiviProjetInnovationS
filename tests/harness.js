@@ -145,6 +145,8 @@
           // Chaque test démarre comme l'application fraîchement ouverte : filtre Financeur du sous-header à son défaut (InnovationS seulement), sans écrire ni redessiner.
           // Un test qui lit aussi IdEx / MESRI choisit « Les deux » lui-même ; sans cela, le choix du test d'avant (le filtre est global) fausserait le suivant.
           if (global.DashboardPage && global.DashboardPage.state) { global.DashboardPage.state.innovations = true; global.DashboardPage.state.idex = false; }
+          // De même pour la recherche, le programme et l'instance : communs à Projets, Administratif et Installation (js/core/shared-filters.js), un test qui filtre une page filtrait la suivante.
+          if (global.CoreSharedFilters) Object.values(global.CoreSharedFilters.PAGES).forEach(ids => [ids.programme, ids.instance, ids.search].forEach(id => { const field = document.getElementById(id); if (field) { field.value = ''; field.dataset.selectedValues = ''; field.classList.remove('is-active'); } }));
           if (global.HelpTooltip && typeof global.HelpTooltip._resetForTests === 'function') global.HelpTooltip._resetForTests();
           // Le popover de la page Administratif vit sur <body> (hors du squelette de test) : on le ferme entre deux tests.
           if (global.AdministratifConv && typeof global.AdministratifConv.closePopover === 'function') global.AdministratifConv.closePopover();

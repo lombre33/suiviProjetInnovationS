@@ -252,6 +252,39 @@
     return Object.assign({}, task, { visible: roleMatch || tagMatch });
   }
 
+  // La tâche se fait ici (23/12/2026, demande d'Antoine : un parcours plus fluide) : « Suivant » passe à l'étape d'après par l'écriture de la page d'origine (Administratif, Installation), « Rédiger » ouvre la
+  // rédaction (clic géré par page-redaction.js). L'infobulle dit l'étape visée ; rien à la dernière étape.
+  const STEPS = {
+    notif: id => window.AdministratifSteps && window.AdministratifSteps.notif(id),
+    conv: id => window.AdministratifSteps && window.AdministratifSteps.conv(id),
+    install: id => window.InstallationSteps && window.InstallationSteps.next(id)
+  };
+  function stepButtons(task, tabKey) {
+    const id = escape(task.project.id), name = CoreUtils.projectName(task.project, 'ce projet'), target = TAB_DEFS[tabKey].stages[task.stageIdx + 1];
+    const next = target ? `Passer ${name} à « ${stripOrdinal(target)} »` : '';
+    return `<span class="todo-card-steps">` +
+      (tabKey === 'notif' ? `<button type="button" class="admin-advance-btn admin-redact-btn" data-redact-notif="${id}" title="Rédiger la notification" aria-label="${escape(`Rédiger la notification de ${name}`)}">Rédiger</button>` : '') +
+      (next ? `<button type="button" class="admin-advance-btn" data-todo-next="${id}" title="${escape(next)}" aria-label="${escape(next)}">Suivant →</button>` : '') + `</span>`;
+  }
+  // Un double-clic ne passe jamais deux étapes, ni celle du projet voisin venu sous la souris.
+  let stepping = false;
+  async function nextStep(event, button) {
+    if (stepping || event.detail > 1) return;
+    stepping = true;
+    const section = button.closest('.admin-panel'), key = section.querySelector('[data-toggle-panel]').dataset.togglePanel, at = Array.from(section.querySelectorAll('[data-todo-next]')).indexOf(button);
+    try {
+      CoreUtils.greyOut(button, CoreUtils.BUSY);
+      await STEPS[activeTab](button.dataset.todoNext);
+    } finally {
+      stepping = false;
+      render();
+      // Le focus reste dans la liste, sur la tâche qui a pris la place : on enchaîne au clavier.
+      const toggle = document.querySelector(`#todo-panels [data-toggle-panel="${key}"]`), left = toggle ? Array.from(toggle.closest('.admin-panel').querySelectorAll('[data-todo-next]')) : [];
+      const target = left[Math.min(at, left.length - 1)] || toggle;
+      if (target) target.focus({ preventScroll: true });
+    }
+  }
+
   function card(task, tabKey) {
     const project = task.project;
     const identity = `<button type="button" class="admin-card-identity" data-open-project="${escape(project.id)}">` +
@@ -264,7 +297,7 @@
     const action = `<span class="todo-action-text">${actionText ? escape(actionText) : '—'}</span>`;
     const isDone = task.stageIdx === TAB_DEFS[tabKey].stages.length - 1;
     const urgency = tabKey === 'install' ? '' : startDateChip(project, tabKey, isDone);
-    return `<div class="admin-card todo-card">${identity}<span class="todo-card-who">${who}</span><span class="todo-card-action">${action}</span>${urgency}</div>`;
+    return `<div class="admin-card todo-card">${identity}<span class="todo-card-who">${who}</span><span class="todo-card-action">${action}</span>${urgency}${stepButtons(task, tabKey)}</div>`;
   }
 
   function buildPanels(tabKey, viewer) {
@@ -365,7 +398,7 @@
       .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
     const options = [
       `<option value="me">Mes tâches${currentPersonId ? '' : ' (non identifié)'}</option>`,
-      `<option value="all">Toute l'équipe</option>`
+      `<option value="all">Toutes les tâches</option>`
     ].concat(people.map(p => `<option value="${escape(p.id)}">Voir : ${escape(p.name)}</option>`));
     select.innerHTML = options.join('');
     select.value = viewMode;
@@ -391,6 +424,7 @@
       if (project && window.ProjectModal?.open) window.ProjectModal.open(project);
       else if (window.openProject) window.openProject(btn.dataset.openProject);
     }));
+    root.querySelectorAll('[data-todo-next]').forEach(btn => btn.addEventListener('click', event => nextStep(event, btn)));
     root.querySelectorAll('[data-toggle-panel]').forEach(btn => btn.addEventListener('click', () => {
       const state = panelState[btn.dataset.togglePanel];
       if (state) state.collapsed = !state.collapsed;
@@ -639,6 +673,6 @@
   // Seuils d'urgence exposés pour les tests (même patron que window.AdministratifUrgency).
   window.TodoUrgency = { setClock(fn) { nowFn = typeof fn === 'function' ? fn : () => new Date(); } };
   // Pour les tests : l'état des volets vit dans cette fermeture et traverse les tests ; on repart de volets jamais construits.
-  window.TodoTesting = { resetPanelState() { Object.keys(panelState).forEach(key => delete panelState[key]); pendingTodoPrefs = null; } };
+  window.TodoTesting = { resetPanelState() { Object.keys(panelState).forEach(key => delete panelState[key]); pendingTodoPrefs = null; }, stages: tab => TAB_DEFS[tab].stages.slice() };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
