@@ -70,19 +70,20 @@
   function casesOf(unit, ctx) {
     const found = [];
     const hasProject = unit.attP !== null, hasLine = unit.attO !== null;
-    if (unit.stale) found.push('ligne');
+    if (unit.stale && !unit.negHeld) found.push('ligne'); // une OPE toute négative masquée, tenue par une fiche : côté UB Invest silencieux, jamais un bouton qui écrirait un négatif que l'écran ne montre pas
     if (unit.absent) found.push('absente'); // 23/12/2026 : à vérifier (orange), jamais une disparition silencieuse ; son déclaré reste 0 et hors de tout total UB Invest (R2)
     // Une OPE de Grist absente du dernier envoi (`absent`, R2) : son déclaré lit 0 et n'entre dans aucun total UB Invest ; « budget ≠ UB Invest » redirait en chiffres ce que son anomalie `absente` dit déjà (recette du fil expert, 17/12 ; orange depuis le 23/12).
-    if (hasProject && hasLine && !unit.absent && !near(unit.attO, unit.attP)) found.push('budget');
+    const held = !!unit.negHeld; // OPE toute négative masquée, tenue par une fiche : rien à comparer chez UB Invest, donc aucune anomalie de montant (budget, engagé, payé)
+    if (hasProject && hasLine && !unit.absent && !held && !near(unit.attO, unit.attP)) found.push('budget');
     if (hasLine && unit.inst !== null && !near(unit.inst, unit.attO)) found.push('install');
     if (hasProject && !hasLine) found.push('sans-ope');
     if (hasLine && !hasProject) found.push('sans-projet');
     // « Engagé > attribué » n'a pas de sens sur un attribué NÉGATIF (recette d'un autre programme, affichée seulement quand les négatifs le sont ; recette du fil expert 23/12/2026) : ce contrôle se tait, la fiche se compare toujours.
-    if (hasLine && unit.attO >= 0 && unit.ae > unit.attO + TOLERANCE) found.push('ae');
-    if (hasLine && ctx.withAE && unit.cp > unit.ae + TOLERANCE) found.push('cp');
+    if (hasLine && !held && unit.attO >= 0 && unit.ae > unit.attO + TOLERANCE) found.push('ae');
+    if (hasLine && !held && ctx.withAE && unit.cp > unit.ae + TOLERANCE) found.push('cp');
     // Rien d'engagé alors qu'un montant est déclaré (Antoine, 10/12/2026) : seulement quand l'export a écrit des montants pour cette OPE (`hasConso` : un consommé, un payé ou un disponible > 0), jamais sur une ligne
     // jamais importée dont l'engagé vaut 0 faute de donnée ; et seulement avec la colonne de l'engagé (`withAE`), sinon tout serait à 0.
-    if (hasLine && ctx.withAE && unit.hasConso && unit.attO > TOLERANCE && unit.ae <= TOLERANCE) found.push('ae0');
+    if (hasLine && !held && ctx.withAE && unit.hasConso && unit.attO > TOLERANCE && unit.ae <= TOLERANCE) found.push('ae0');
     // Une prolongation ou une réattribution de l'unité sans projet parent (lecture de la règle commune, js/pages/parent-check-logic.js).
     if (ctx.orphanIds && ctx.orphanIds.size && unit.projects.some(project => ctx.orphanIds.has(project.id))) found.push('sans-parent');
     return found;
@@ -112,10 +113,11 @@
     const unreadWhy = {}; unread.forEach(unit => { unreadWhy[unit.instWhy || 'empty'] = (unreadWhy[unit.instWhy || 'empty'] || 0) + 1; });
     // `attOff` (`offN` OPE) : les OPE du dernier envoi pas encore dans Grist ; elles sont dans `attO` et, comme les financements sans N° OPE, hors de la comparaison au budget des fiches (`attLines`, `attOBase`).
     const attLines = sum(units.filter(unit => !unit.offGrist).map(unit => unit.attO || 0)), attOff = sum(off.map(unit => unit.attO || 0)), attBare = sum(bareUnits.map(unit => unit.attO || 0));
+    const held = units.filter(unit => unit.negHeld); // OPE toute négative masquée tenue par une fiche : sa fiche reste, rien chez UB Invest à comparer (comme pour une OPE absente, mais sans en dire la raison)
     const absent = units.filter(unit => unit.absent); // les OPE de Grist que le dernier envoi ne porte plus : leur déclaré lit 0, le total le dit (le passage d'un total à l'autre se comprend sans chercher)
     return {
       // `attO` = le déclaré d'UB Invest, TOUT : les OPE (`attLines`) + les financements sans N° OPE (`attBare`, `bareN` lignes) ; `units` ne compte que les OPE. Seules des sommes de lignes.
-      units: units.length, declN: units.filter(unit => unit.attO !== null && !unit.absent).length, absentN: absent.length, absentP: sum(absent.map(unit => unit.attP || 0)), attPBase: sum(units.filter(unit => !unit.absent).map(unit => unit.attP || 0)), attOBase: sum(units.filter(unit => !unit.absent && !unit.offGrist).map(unit => unit.attO || 0)), bareN: bareUnits.length, attBare, attLines, offN: off.length, attOff, attP: sum(units.map(unit => unit.attP || 0)), attO: attLines + attOff + attBare,
+      units: units.length, declN: units.filter(unit => unit.attO !== null && !unit.absent && !unit.negHeld).length, heldN: held.length, heldP: sum(held.map(unit => unit.attP || 0)), absentN: absent.length, absentP: sum(absent.map(unit => unit.attP || 0)), attPBase: sum(units.filter(unit => !unit.absent && !unit.negHeld).map(unit => unit.attP || 0)), attOBase: sum(units.filter(unit => !unit.absent && !unit.negHeld && !unit.offGrist).map(unit => unit.attO || 0)), bareN: bareUnits.length, attBare, attLines, offN: off.length, attOff, attP: sum(units.map(unit => unit.attP || 0)), attO: attLines + attOff + attBare,
       inst: sum(withInst.map(unit => unit.inst)), instBase: sum(withInst.map(unit => unit.attO)), instN: withInst.length, instUnread: unread.length, attUnread: sum(unread.map(unit => unit.attO)), instUnreadWhy: unreadWhy, aeNoInst: sum(noInst.map(unit => unit.ae)), aeNoInstN: noInst.length,
       ae: sum(withLine.map(unit => unit.ae)), cp: sum(withLine.map(unit => unit.cp)), withConso: units.some(unit => unit.attO !== null && unit.hasConso),
       // Engagé et payé « pas reçus » : aucune OPE du regroupement n'a reçu quoi que ce soit (`unit.consoUnread`) ; la somme (0) ne se lit pas comme une valeur, le regroupement dit « — » comme chaque ligne dit « pas reçu » (23/12/2026).
@@ -351,7 +353,10 @@
       // « N OPE ». Seulement quand rien d'autre ne la tient (aucun budget de fiche projet à comparer) ; quand les négatifs sont affichés, elle se compare comme n'importe quelle OPE.
       const sentKeys = exportKeys.filter(key => financeurs instanceof Map && financeurs.has(key));
       unit.negOnly = fromEnvoi && unit.inEnvoi && sentKeys.length > 0 && sentKeys.every(key => rawAtt(key) < 0);
+      // Tenue par un budget de fiche projet (> 0) : la ligne reste (le budget de Grist ne disparaît pas) mais son côté UB Invest est vide et silencieux (`negHeld`) : aucun écart, aucune anomalie de montant, aucun ✓,
+      // aucun bouton qui écrit ; recette du fil expert 23/12/2026, règle à valider par Antoine.
       unit.hiddenNeg = unit.negOnly && seenNeg(-1) === 0 && !(unit.attP > TOLERANCE);
+      unit.negHeld = unit.negOnly && seenNeg(-1) === 0 && unit.attP > TOLERANCE;
       const stale = new Set();
       if (fromEnvoi) {
         exportKeys.forEach(key => {

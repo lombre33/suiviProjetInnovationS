@@ -24,7 +24,7 @@
 
     it('le message dit le projet, l\'OPE, le constat et la question, poliment ; chaque demande a SON message', function () {
       const ctx = { codes: ['OPE-2026-0123'], projects: ['ALPHA'] }, first = S().message('absente', ctx), second = S().message('absente', ctx, 1), third = S().message('absente', ctx, 2);
-      assertEqual(first, 'Bonjour,\n\nALPHA : OPE-2026-0123 est sur ce projet dans Grist, et pas encore rattachée dans UB Invest.\n\nPeux-tu rattacher cette OPE à son projet dans UB Invest ?\n\nMerci');
+      assertEqual(first, 'Bonjour,\n\nALPHA : OPE-2026-0123 n\'est pas dans le dernier envoi d\'UB Invest.\n\nPeux-tu vérifier qu\'elle est bien rattachée à son projet ?\n\nMerci');
       assertIncludes(second, 'le N° OPE-2026-0123 n\'existe pas dans le dernier envoi d\'UB Invest'); assertIncludes(second, 'Peux-tu vérifier le numéro de cette OPE ?');
       assertIncludes(third, 'la fiche du projet porte OPE-2026-0123'); assertIncludes(third, 'Peux-tu vérifier le N° OPE de la fiche projet ?');
       assertEqual(new Set([first, second, third]).size, 3);
@@ -32,13 +32,13 @@
 
     it('plusieurs projets : le message parle de LEURS projets et des fiches des projets (jamais « ce projet »), et une longue liste de projets se dit par son nombre', function () {
       const two = { codes: ['OPE-1', 'OPE-2'], projects: ['A', 'B'] }, six = { codes: ['OPE-1', 'OPE-2'], projects: ['A', 'B', 'C', 'D', 'E', 'F'] };
-      assertIncludes(S().message('absente', two, 0), 'sont sur leurs projets'); assertIncludes(S().message('absente', two, 0), 'à leurs projets');
+      assertIncludes(S().message('absente', two, 0), 'ne sont pas dans le dernier envoi'); assertIncludes(S().message('absente', two, 0), 'rattachées à leurs projets');
       assertIncludes(S().message('absente', two, 2), 'les fiches des projets portent'); assertIncludes(S().message('absente', two, 2), 'le N° OPE des fiches projets');
       assertIncludes(S().message('absente', two, 0), 'A et B : ');
-      assertIncludes(S().message('absente', { codes: ['OPE-1', 'OPE-2', 'OPE-3'] }, 0), 'OPE-1, OPE-2 et OPE-3 sont'); // des virgules, un seul « et » : onze OPE ne se lisent pas avec dix « et »
+      assertIncludes(S().message('absente', { codes: ['OPE-1', 'OPE-2', 'OPE-3'] }, 0), 'OPE-1, OPE-2 et OPE-3 ne sont pas'); // des virgules, un seul « et » : onze OPE ne se lisent pas avec dix « et »
       assertIncludes(S().message('absente', six, 0), '6 projets : '); assertFalse(/A, B, C/.test(S().message('absente', six, 0)), 'la liste des six n\'est pas récitée');
       // Une OPE, un projet : les mots de Finance V2 d'avant (singulier).
-      assertIncludes(S().message('absente', { codes: ['OPE-1'], projects: ['A'] }, 0), 'est sur ce projet'); assertIncludes(S().message('absente', { codes: ['OPE-1'], projects: ['A'] }, 2), 'la fiche du projet porte');
+      assertIncludes(S().message('absente', { codes: ['OPE-1'], projects: ['A'] }, 0), 'rattachée à son projet'); assertIncludes(S().message('absente', { codes: ['OPE-1'], projects: ['A'] }, 2), 'la fiche du projet porte');
     });
 
     it('général : pour toute situation (rien, une OPE, plusieurs OPE, plusieurs projets), chaque demande se construit, dit chaque OPE, accorde le pluriel et n\'écrit jamais « undefined »', function () {
@@ -49,7 +49,8 @@
         assertTrue(text.startsWith('Bonjour,') && text.endsWith('Merci'), JSON.stringify(ctx));
         assertFalse(/undefined|null|\[object|,\s*,|\(\s*\)/.test(text), JSON.stringify(ctx) + ' : ' + text);
         (ctx.codes || []).forEach(code => assertIncludes(text, code));
-        if (which === 0) assertIncludes(text, many ? 'ces OPE' : 'cette OPE');
+        if (which === 0) assertIncludes(text, many ? 'ne sont pas dans le dernier envoi' : 'n\'est pas dans le dernier envoi'); // jamais « pas rattachée » : le widget sait seulement que l'OPE n'est pas dans l'envoi
+        if (which === 0) assertFalse(/pas encore rattach|est sur ce projet|sont sur/.test(text), text);
         if (ctx.name) assertIncludes(text, ctx.name);
         checked++;
       }));

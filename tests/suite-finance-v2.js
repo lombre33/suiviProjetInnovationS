@@ -132,7 +132,7 @@
         assertEqual(!!issue.grey, ['bare', 'late-ae', 'late-cp'].includes(issue.key), `${row.name} : gris = un retard, jamais une anomalie`);
         if (issue.who === 'autre') { const message = F().messageOf(row); assertTrue(/^Bonjour,/.test(message) && message.includes(issue.ask) && message.includes(row.name) && !/undefined|null|NaN/.test(message), `${row.name} : ${message}`); }
       });
-      assertIncludes(F().messageOf(seen.find(row => row.name === 'ABSENTE')), 'ABSENTE : OPE-2025-0009 est sur ce projet', 'un N° OPE garde ses majuscules');
+      assertIncludes(F().messageOf(seen.find(row => row.name === 'ABSENTE')), 'ABSENTE : OPE-2025-0009 n\'est pas dans le dernier envoi', 'un N° OPE garde ses majuscules');
       assertIncludes(F().messageOf(seen.find(row => row.name === 'BUDGET')), 'la fiche porte 2 000 €, UB Invest attribue 3 000 €');
     });
 
@@ -623,13 +623,13 @@
         click(doing('ABSENTE').querySelector('[data-fv-mail]'));
         const said = () => `${byId('fv-mail-t').textContent} / ${byId('fv-mail-m').textContent.split('\n\n')[2]}`, choices = byId('fv-mail').querySelectorAll('[data-fv-ask]');
         assertEqual(choices.length, 3);
-        assertEqual(said(), 'Signaler à la DR / Peux-tu rattacher cette OPE à son projet dans UB Invest ?');
+        assertEqual(said(), 'Signaler à la DR / Peux-tu vérifier qu\'elle est bien rattachée à son projet ?');
         click(choices[1]); assertEqual(said(), 'Signaler à la gestion / Peux-tu vérifier le numéro de cette OPE ?');
         click(choices[2]); assertEqual(said(), 'Signaler à la personne qui suit le projet / Peux-tu vérifier le N° OPE de la fiche projet ?');
         assertDeepEqual(Array.from(choices).map(el => el.getAttribute('aria-pressed')), ['false', 'false', 'true']);
         const facts = Array.from(choices).map(el => { click(el); return byId('fv-mail-m').textContent.split('\n\n')[1]; });
         assertEqual(new Set(facts).size, 3, 'chaque demande a son constat');
-        assertTrue(/pas encore rattachée dans UB Invest/.test(facts[0]) && !/numéro|N°|fiche/.test(facts[0]), facts[0]); assertTrue(/N°/.test(facts[1]) && !/rattach|fiche/.test(facts[1]), facts[1]); assertTrue(/fiche/.test(facts[2]) && !/rattach|numéro/.test(facts[2]), facts[2]);
+        assertTrue(/n'est pas dans le dernier envoi/.test(facts[0]) && !/numéro|N°|fiche/.test(facts[0]), facts[0]); assertTrue(/N°/.test(facts[1]) && !/rattach|fiche/.test(facts[1]), facts[1]); assertTrue(/fiche/.test(facts[2]) && !/rattach|numéro/.test(facts[2]), facts[2]);
       });
     });
 

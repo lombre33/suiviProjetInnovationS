@@ -18,8 +18,9 @@
     absente: ctx => {
       const codes = listOf(ctx.codes), many = codes.length > 1, code = join(codes), manyP = listOf(ctx.projects).length > 1;
       return [
-        { to: 'la DR', short: 'OPE à rattacher', why: `${code || 'cette OPE'} ${many ? `sont sur ${manyP ? 'leurs projets' : 'ce projet'} dans Grist, et pas encore rattachées` : 'est sur ce projet dans Grist, et pas encore rattachée'} dans UB Invest.`,
-          ask: `Peux-tu rattacher ${many ? `ces OPE à ${manyP ? 'leurs projets' : 'leur projet'}` : 'cette OPE à son projet'} dans UB Invest ?` },
+        // Le widget sait seulement que l'OPE n'est pas dans le dernier envoi (le numéro peut être faux) : il ne dit jamais qu'elle n'est « pas rattachée » (recette du fil expert, 23/12/2026).
+        { to: 'la DR', short: 'OPE à rattacher', why: `${code || 'cette OPE'} ${many ? 'ne sont pas' : 'n\'est pas'} dans le dernier envoi d'UB Invest.`,
+          ask: `Peux-tu vérifier ${many ? `qu'elles sont bien rattachées à ${manyP ? 'leurs projets' : 'leur projet'}` : 'qu\'elle est bien rattachée à son projet'} ?` },
         { to: 'la gestion', short: 'Numéro à vérifier', why: `${many ? 'les N°' : 'le N°'} ${code || 'de cette OPE'} ${many ? 'n\'existent pas' : 'n\'existe pas'} dans le dernier envoi d'UB Invest.`,
           ask: `Peux-tu vérifier ${many ? 'le numéro de ces OPE' : 'le numéro de cette OPE'} ?` },
         { to: 'la personne qui suit le projet', short: 'Fiche à relire', why: `${manyP ? 'les fiches des projets portent' : 'la fiche du projet porte'} ${code || 'une OPE'}, ${many ? 'qui ne sont pas' : 'qui n\'est pas'} dans le dernier envoi d'UB Invest.`,
