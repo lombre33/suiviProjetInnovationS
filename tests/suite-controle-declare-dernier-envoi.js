@@ -1047,6 +1047,53 @@
       } finally { NA().setMode(mode); k.unloadPage(); }
     });
 
+    // Le détail « par année » d'une OPE dont UB Invest n'a rien à comparer (absente du dernier envoi, ou toute négative masquée et tenue par une fiche) : la ligne UB Invest dit « — » à chaque année et au total, jamais un 0
+    // qu'UB Invest n'a pas envoyé (R1, R2), et les années de la fiche ne sont pas orange (recette du fil expert, 23/12/2026). Une OPE comparée garde son orange.
+    it('le détail par année : une OPE absente du dernier envoi ou tenue par une fiche (négatif masqué) a « — » côté UB Invest à chaque année et au total, sans année orange ; une OPE comparée garde son écart', async function () {
+      const k = K(), P = window.DashboardPage, CG = window.ControlGestionPage, mode = NA().mode();
+      const tables = {
+        Programmes: PROGRAMMES,
+        Projets: [k.proj(1, 'ALPHA', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 10000 }), k.proj(2, 'GONE', { Ligne_OPE: ['L', 2], c2026_M10_Fonctionnement: 80000 }), k.proj(3, 'RECETTE', { Ligne_OPE: ['L', 3], c2026_M10_Fonctionnement: 30000 })],
+        Lignes_OPE: [k.lg(1, 'OPE-2024-0601', { Montant_attribue: 10000, Attribue_2026: 10000 }), k.lg(2, 'OPE-2024-0602', { Montant_attribue: 80000, Attribue_2026: 80000 }), k.lg(3, 'OPE-2024-0603', { Montant_attribue: 20000, Attribue_2026: 20000 })],
+        Import_Financements: [k.exp(1, 'ALPHA', 'OPE-2024-0601', 'InnovationS', { Montant_attribue: 10000, Attribue_2026: 6000, Attribue_2027: 4000 }), k.exp(3, 'RECETTE', 'OPE-2024-0603', 'InnovationS', { Montant_attribue: -45000, Attribue_2026: -45000 })],
+        Import_Journal: []
+      };
+      const unitOfCode = code => CG.state.model.units.find(item => item.codes.includes(code));
+      const yearsOf = async code => {
+        const unit = unitOfCode(code), main = Array.from(k.byId('cg-tbl').querySelectorAll('tr.cg-main')).find(tr => tr.getAttribute('data-cg-row') === unit.id);
+        if (main.getAttribute('aria-expanded') !== 'true') k.click(main);
+        const detail = () => k.byId('cg-tbl').querySelector(`tr.cg-det[data-cg-detail="${unit.id}"]`);
+        if (!detail().querySelector('.cg-yr')) k.click(detail().querySelector('[data-cg-years]'));
+        await waitFor(() => !!detail().querySelector('.cg-yr table'), 'le détail par année de ' + code + ' s\'ouvre', 4000);
+        const rows = Array.from(detail().querySelectorAll('.cg-yr tbody tr'));
+        return { fiche: rows.find(tr => /Fiche projet/.test(tr.textContent)), ub: rows.find(tr => /UB Invest/.test(tr.textContent)) };
+      };
+      try {
+        await open(tables);
+        NA().setMode('ecartes'); P.setNegatifs('ecartes'); CG.onNegativesChanged();
+        const all = root().querySelector('[data-cg-pgall]'); if (all && /déplier/.test(all.textContent)) k.click(all);
+        await waitFor(() => !!unitOfCode('OPE-2024-0602') && !!unitOfCode('OPE-2024-0603') && !!unitOfCode('OPE-2024-0601'), 'les trois OPE sont listées', 6000);
+        assertTrue(unitOfCode('OPE-2024-0602').absent && unitOfCode('OPE-2024-0603').negHeld, 'le jeu couvre une OPE absente et une OPE tenue par une fiche');
+        for (const [code, why] of [['OPE-2024-0602', 'Pas dans le dernier envoi'], ['OPE-2024-0603', 'Rien à comparer']]) {
+          const { fiche, ub } = await yearsOf(code);
+          const cells = Array.from(ub.children).slice(1);
+          assertTrue(cells.length >= 3 && cells.every(td => k.norm(td.textContent) === '—'), code + ' : UB Invest dit « — » à chaque année, au « Reste » et au total : ' + k.norm(ub.textContent));
+          assertIncludes(cells[0].title, why);
+          assertEqual(fiche.querySelectorAll('.is-diff').length, 0, code + ' : aucune année de la fiche en orange');
+          assertTrue(/80 000|30 000/.test(k.norm(fiche.textContent)), code + ' : la fiche garde ses montants');
+        }
+        // Une OPE comparée : le 0 de 2027 côté fiche contre 4 000 chez UB Invest reste orange, et UB Invest dit ses montants.
+        const plain = await yearsOf('OPE-2024-0601');
+        assertTrue(plain.fiche.querySelectorAll('.is-diff').length >= 1, 'une OPE comparée garde l\'orange de son écart par année');
+        assertIncludes(k.norm(plain.ub.textContent), '6 000');
+        // Négatifs affichés : l'OPE tenue se compare comme toute autre (UB Invest dit son montant).
+        P.setNegatifs('inclus'); CG.onNegativesChanged();
+        await waitFor(() => { const u = unitOfCode('OPE-2024-0603'); return u && !u.negHeld; }, 'affichés : plus de silence', 6000);
+        const shown = await yearsOf('OPE-2024-0603');
+        assertTrue(/45 000/.test(k.norm(shown.ub.textContent)), 'négatifs affichés : UB Invest dit son montant');
+      } finally { NA().setMode(mode); k.unloadPage(); }
+    });
+
     const instTables = (onlyAbsent) => {
       const k = K(), read = onlyAbsent ? { Installe: 40000 } : {}, read2 = onlyAbsent ? { Installe: 5000 } : {};
       return {
