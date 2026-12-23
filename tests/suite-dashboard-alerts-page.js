@@ -227,8 +227,8 @@
       assertIncludes(cardsText[0], 'Différente');
       assertIncludes(cardsText[0], '120 000 €');
       assertIncludes(cardsText[0], '100 000 €');
-      assertIncludes(cardsText[0], '+20 000 €');
-      assertIncludes(cardsText[0], 'ECART');
+      assertIncludes(cardsText[0], 'UB Invest : 20 000 € de plus que les projets.', 'l\'écart dit en mots, de quel côté');
+      assertFalse(/[+−]20 000/.test(cardsText[0]), 'jamais un signe seul');
       assertIncludes(cardsText[1], 'OPE-C');
       assertIncludes(cardsText[1], 'Montant OPE absent');
       assertIncludes(norm(drawer().textContent), 'OPE égales');
@@ -302,7 +302,7 @@
       click(btn()); click(tabBtn('ecart'));
       assertEqual(cards().length, 1);
       const text = norm(cards()[0].textContent);
-      assertIncludes(text, 'Différente'); assertIncludes(text, '120 000 €'); assertIncludes(text, '+20 000 €');
+      assertIncludes(text, 'Différente'); assertIncludes(text, '120 000 €'); assertIncludes(text, 'UB Invest : 20 000 € de plus que les projets.');
       assertIncludes(text, 'Ligne OPE (Grist) : 100 000 €'); assertIncludes(text, 'Prendre UB Invest', 'le geste qui règle est nommé, au Contrôle de gestion (le bouton « Ouvrir le contrôle de gestion » est au-dessus de la liste)'); assertTrue(!!drawer().querySelector('[data-db-control-open]'), 'et le renvoi vers le Contrôle est là');
       assertEqual(attOf(), 120000, 'le Contrôle de gestion dit le même montant');
       assertEqual(norm(tabBtn('ecart').querySelector('.db-ptn').textContent), '1');

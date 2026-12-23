@@ -38,6 +38,8 @@
   const differs = (field, grist, ub) => `${field} différent : ${quoted(grist)} dans ${GRIST}, ${quoted(ub)} dans ${UB}.`;
   const inUbOnly = what => `${what} : dans ${UB}, pas dans ${GRIST}.`;
   const inGristOnly = what => `${what} : dans ${GRIST}, pas dans ${UB}.`;
+  // Un écart de montant se dit en mots, jamais par un signe seul (Antoine, E5 du 23/12/2026) : `diff` = UB Invest − l'autre côté, `amount` = sa valeur absolue déjà mise en forme.
+  const ubGap = (diff, amount, than) => `${UB} : ${amount} de ${diff > 0 ? 'plus' : 'moins'} que ${than}.`;
 
   // --- Les boutons qui ne choisissent pas un côté : verbe d'abord, l'objet dit (jamais un code) ---
   const verbs = {
@@ -71,5 +73,5 @@
     return AMBIGUOUS.filter(rule => (rule.where === 'any' || kind === 'button') && rule.re.test(t)).map(rule => rule.why);
   }
 
-  global.CoreLabels = { GRIST, UB, clip, text, keepGrist, takeUb, keepGristFor, takeUbFor, takeUbAll, sideOf, differs, inUbOnly, inGristOnly, quoted, verbs, AMBIGUOUS, lint };
+  global.CoreLabels = { GRIST, UB, clip, text, keepGrist, takeUb, keepGristFor, takeUbFor, takeUbAll, sideOf, differs, inUbOnly, inGristOnly, ubGap, quoted, verbs, AMBIGUOUS, lint };
 })(window);

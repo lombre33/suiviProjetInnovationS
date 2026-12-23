@@ -1093,8 +1093,8 @@
     if (item.status === 'noproj') notes.push('Aucun montant saisi dans Budget et OPE du projet.');
     const signal = item.absent ? signalRow(item) : '';
     return `<div class="db-acard"><div class="db-acr-row"><span class="db-acn">${codes}${item.libelle ? `<span class="db-acs"> · ${esc(item.libelle)}</span>` : ''}${bailleurs}</span><span class="db-rk ${ECART_TONES[item.status]}">${esc(item.label)}</span></div>` +
-      `<div class="db-acr-row db-agap"><div class="db-astack"><span class="db-asub">UB Invest (AE)</span><span class="db-al1">${item.absent ? '—' : esc(L.eur(item.ope))}</span></div><div class="db-astack"><span class="db-asub">Projets</span><span class="db-al1">${esc(L.eur(item.project))}</span></div>` +
-      `<div class="db-astack"><span class="db-asub">Écart</span><span class="db-al1">${item.absent ? '—' : `${esc(item.diff > 0 ? '+' : '')}${esc(L.eur(item.diff))}`}</span></div></div>` +
+      `<div class="db-acr-row db-agap"><div class="db-astack"><span class="db-asub">UB Invest (AE)</span><span class="db-al1">${item.absent ? '—' : esc(L.eur(item.ope))}</span></div><div class="db-astack"><span class="db-asub">Projets</span><span class="db-al1">${esc(L.eur(item.project))}</span></div></div>` +
+      (item.absent || Math.abs(item.diff) <= 1 ? '' : `<span class="db-al1">${esc(global.CoreLabels.ubGap(item.diff, L.eur(Math.abs(item.diff)), 'les projets'))}</span>`) +
       `<div class="db-astack"><span class="db-asub">${projects}</span>${years}${notes.map(note => `<span class="db-asub">${esc(note)}</span>`).join('')}</div>${signal}</div>`;
   }
   // « Signaler » (Antoine, 23/12/2026) : une OPE absente du dernier envoi « ne devrait pas arriver ». Même fenêtre que le Contrôle et Finance V2 (`CoreSignal.open` : à qui, message à copier).

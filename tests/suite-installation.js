@@ -345,6 +345,7 @@
       await loadFixtureState();
       const card = cardAt('creation', 2, 'NOTIFY');
       assertEqual(card.querySelector('.install-amount-value').textContent, window.CoreUtils.formatCurrency(5000));
+      assertEqual(card.querySelector('.install-amount-label').textContent, 'montant projet', 'le montant de la fiche n\'est pas « attribué » (ce mot = UB Invest)');
       assertDeepEqual(Array.from(card.querySelectorAll('.install-budget-label')).map(el => el.textContent), ['Fonct.', 'Invest.', 'Pers.']);
       assertDeepEqual(Array.from(card.querySelectorAll('.install-budget-value')).map(el => el.textContent),
         [window.CoreUtils.formatCurrency(3000), window.CoreUtils.formatCurrency(1500), window.CoreUtils.formatCurrency(500)]);

@@ -350,7 +350,7 @@
       (alert ? `<span class="install-chip install-chip-alert">OPE à compléter</span>` : '') +
       (action ? `<span class="install-chip install-chip-action">${escape(action.label)}</span>` : '') +
       `</div>` +
-      `<div class="install-amount-row"><span class="install-amount-value">${escape(CoreUtils.formatCurrency(project.Montant_attribue_Total))}</span><span class="install-amount-label">attribués</span></div>` +
+      `<div class="install-amount-row"><span class="install-amount-value">${escape(CoreUtils.formatCurrency(project.Montant_attribue_Total))}</span><span class="install-amount-label">montant projet</span></div>` +
       `<div class="install-budget-row">` +
       `<div class="install-budget-item" title="Fonctionnement"><span class="install-budget-label">Fonct.</span><span class="install-budget-value">${escape(CoreUtils.formatCurrency(project.Total_Fonctionnement))}</span></div>` +
       `<div class="install-budget-item" title="Investissement"><span class="install-budget-label">Invest.</span><span class="install-budget-value">${escape(CoreUtils.formatCurrency(project.Total_investissement))}</span></div>` +

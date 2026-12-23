@@ -1102,7 +1102,7 @@
     // Conventions
     const conventionField = document.createElement('div');
     conventionField.className = 'cp-field cp-full';
-    conventionField.innerHTML = '<label class="cp-switch-row"><span class="cp-switch"><input id="cp-Convention_de_reversement" type="checkbox"><span class="cp-switch-track"></span></span><span class="cp-switch-text"><span class="cp-switch-title">Convention de reversement</span><span class="cp-switch-hint">Active le partage du montant attribué avec un ou plusieurs partenaires.</span></span></label>';
+    conventionField.innerHTML = '<label class="cp-switch-row"><span class="cp-switch"><input id="cp-Convention_de_reversement" type="checkbox"><span class="cp-switch-track"></span></span><span class="cp-switch-text"><span class="cp-switch-title">Convention de reversement</span><span class="cp-switch-hint">Active le partage du montant du projet avec un ou plusieurs partenaires.</span></span></label>';
     // Le libellé entier est le <label> cliquable de l'interrupteur (cp-switch-row) :
     // withHelp() insérerait l'icône après tout le bloc, loin du texte. On la pose
     // ici juste après le titre, à l'intérieur de cp-switch-text.

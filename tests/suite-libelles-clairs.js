@@ -41,6 +41,12 @@
       assertEqual(LB().differs('Acronyme', 'Farm Labs', 'Farm Lab'), 'Acronyme différent : « Farm Labs » dans Grist, « Farm Lab » dans UB Invest.');
     });
 
+    it('un écart de montant se dit en mots, de quel côté, jamais par un signe seul (E5, Antoine 23/12/2026)', function () {
+      assertEqual(LB().ubGap(5000, '5 000 €', 'les projets'), 'UB Invest : 5 000 € de plus que les projets.');
+      assertEqual(LB().ubGap(-5000, '5 000 €', 'les projets'), 'UB Invest : 5 000 € de moins que les projets.');
+      [1, -1, 1234.5].forEach(diff => { const text = LB().ubGap(diff, '10 €', 'Grist'); assertFalse(/[+−]/.test(text), text); assertDeepEqual(LB().lint(text, 'any'), [], text); });
+    });
+
     it('chaque formule ambiguë est repérée, et les libellés du dictionnaire passent', function () {
       const bad = [
         ['Choix à faire', 'button'], ['À la main', 'button'], ['à la main', 'any'], ['Automatique', 'button'], ['Garder « Farm Labs »', 'button'],
