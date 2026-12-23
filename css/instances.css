@@ -4,27 +4,27 @@
    pages. Jetons de couleur locaux à .in-root. */
 .in-root{box-sizing:border-box;--bg:#f4f6fa;--surface:#fff;--sunken:#eef1f6;--border:#e3e7ee;--border2:#c9d0db;--text:#1b2430;--muted:#5d6779;--accent:#2f6fed; --accent-ink:#2f6fed;--accent-h:#2558c4; --accent-h-ink:#2558c4;--accent-s:#e8f0fe;--accent-sb:#c7dbfd;--ok:#12744b; --ok-ink:#12744b;--ok-s:#e5f6ee;--ok-sb:#bfe6d3;--warn:#a04a07;--warn-s:#fff4e5;--warn-sb:#f3c98e;--viol:#5b3cc4; --viol-ink:#5b3cc4;--viol-s:#f0eafe;--viol-sb:#d9ccf8;
 font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text);background:var(--bg);min-height:100vh;font-size:13px}
-.in-root button,.in-root input,.in-root select{font:inherit;color:inherit}
+:where(.in-root) button,:where(.in-root) input,:where(.in-root) select{font:inherit;color:inherit} /* `:where` : ce socle ne pèse rien, chaque classe garde sa taille, sa graisse et sa couleur (sans lui, 26 sortes de bouton s'écrivaient toutes en 13 px maigre et noir) */
 .in-root svg.in-ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .in-root svg.in-ic.in-s{width:13px;height:13px}
 .in-root svg.in-ic.in-xs{width:11px;height:11px;stroke-width:2.6}
 .in-root svg.in-ic.in-dots{stroke-width:3.4}
 .in-rel{position:relative;display:inline-flex}
 .in-band{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:7px 10px}
-/* Choix de l'instance : boutons radio (instances principales) + icône « Autres instances » ; l'instance choisie est le badge bleu. */
+/* Choix de l'instance : boutons radio (instances principales) + icône « Autres instances » ; l'instance choisie est la pilule blanche à texte bleu, comme l'onglet en cours de l'en-tête. */
 .in-instsw{display:inline-flex;align-items:center;gap:2px;background:var(--sunken);border-radius:999px;padding:2px}
-.in-inst-badge,.in-inst-opt{display:inline-flex;align-items:center;height:28px;padding:0 12px;border:0;border-radius:999px;font:inherit;font-weight:800;font-size:12px;white-space:nowrap}
-.in-root .in-inst-badge{background:var(--accent);color:#fff;cursor:default} /* `.in-root button{color:inherit}` est plus fort qu'une classe seule : le nom de l'instance choisie s'écrivait en noir sur le bleu */
+.in-inst-badge,.in-inst-opt{display:inline-flex;align-items:center;height:26px;padding:0 12px;border:0;border-radius:999px;font:inherit;font-weight:800;font-size:12px;white-space:nowrap}
+.in-inst-badge{background:var(--surface);color:var(--accent-h-ink);box-shadow:0 1px 2px rgba(20,28,46,.16);cursor:default}
 .in-inst-opt{background:transparent;color:var(--muted);cursor:pointer}
 .in-inst-opt:hover{color:var(--text);background:var(--surface)}
-.in-instsw .in-ibtn{width:28px;height:28px}
+.in-instsw .in-ibtn{width:26px;height:26px}
 .in-instsw .in-ibtn:hover,.in-instsw .in-ibtn.in-on{background:var(--surface);color:var(--text)}
-.in-sel,.in-tp{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 11px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums}
+.in-sel,.in-tp{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 11px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums}
 .in-sel:hover,.in-tp:hover{border-color:var(--accent-sb);background:var(--accent-s)}
-.in-tp{height:26px;padding:0 10px;font-size:12px}
+.in-tp{padding:0 10px}
 .in-tp.in-empty{color:var(--muted);font-weight:600}
 /* Horaire de la séance (07/12/2026) : début → fin dans une seule pastille, chacun son bouton (la fin se change comme le début) ; bleu = fin propre à la séance */
-.in-tpair{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 1px;border:1px solid var(--border);border-radius:999px;background:var(--surface)}
+.in-tpair{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 2px;border:1px solid var(--border);border-radius:999px;background:var(--surface)}
 .in-tpair .in-tp{height:24px;padding:0 8px;border-color:transparent;background:transparent}
 .in-tpair .in-tp:hover{border-color:var(--accent-sb);background:var(--accent-s)}
 .in-tpair .in-tp.in-on{border-color:var(--accent-sb);background:var(--accent-s)}
@@ -262,9 +262,7 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-mi{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:7px 10px;border:0;border-radius:9px;background:transparent;text-align:left;cursor:pointer;font-size:12px;font-weight:600}
 .in-mi:hover{background:var(--sunken)}
 .in-mi.in-active{background:var(--sunken);outline:2px solid var(--accent);outline-offset:-2px}
-.in-mi.in-on.in-active{background:var(--accent-h)}
-.in-mi.in-on{background:var(--accent);color:#fff}
-.in-mi.in-on .in-mi-sub{color:var(--fg-e8f0fe,#e8f0fe)}
+.in-mi.in-on{background:var(--accent-s);color:var(--accent-h-ink)} /* « choisi » : bleu pâle ; le bleu plein ne sert qu'à l'action principale */
 .in-mi-sub{font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap}
 .in-mi-main{display:flex;flex-direction:column;gap:1px;min-width:0}
 .in-mi-sep{height:1px;background:var(--border);margin:4px 0}
@@ -342,7 +340,7 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-dp:focus{outline:2px solid var(--accent);outline-offset:-1px}
 .in-root [data-dp-wrap]{flex:none;width:148px}
 .in-mform [data-dp-wrap]{width:100%}
-.in-tchip{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 13px 0 8px;border-radius:999px;border:1px solid var(--border);background:var(--surface);cursor:pointer;font-weight:700;font-size:12px}
+.in-tchip{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 13px 0 8px;border-radius:999px;border:1px solid var(--border);background:var(--surface);cursor:pointer;font-weight:700;font-size:12px}
 .in-tchip:hover{background:var(--sunken)}
 .in-tchip.in-on{background:var(--ok-s);border-color:var(--ok-sb);color:var(--ok-ink)}
 .in-tchip:not(.in-on) .in-ck{opacity:0}
@@ -350,7 +348,6 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-tchip.in-on small{color:var(--ok-ink)}
 .in-pillbtn{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 14px;border:1px solid var(--accent);border-radius:999px;background:var(--accent);color:#fff;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
 .in-pillbtn:hover{background:var(--accent-h)}
-.in-root .in-pillbtn:not(.in-ghost):not(:disabled){color:#fff} /* `.in-root button{color:inherit}` (plus spécifique que .in-pillbtn) rendait le texte des boutons pleins illisible */
 .in-pillbtn.in-ghost{background:transparent;border-color:var(--border);color:var(--text)}
 .in-pillbtn.in-ghost:hover{background:var(--sunken)}
 .in-bar{height:6px;border-radius:999px;background:var(--sunken);overflow:hidden;width:140px}
@@ -399,6 +396,12 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-ppdock.busy{opacity:.55}
 .in-ppdock iframe{display:block;width:100%;height:100%;border:0}
 .in-loading{padding:40px;text-align:center;color:var(--muted);font-weight:600}
+/* Aucune instance : l'écran vide du widget (rond, titre, une phrase, un bouton) */
+.in-first{display:flex;flex-direction:column;align-items:center;gap:8px;padding:32px 16px;border:1px solid var(--border);border-radius:16px;background:var(--surface);text-align:center}
+.in-first-ico{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--sunken);color:var(--muted)}
+.in-first strong{font-size:16px;font-weight:800}
+.in-first form{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:4px}
+.in-first .in-inp{width:240px}
 
 /* Visionneuse du compte rendu (PDF GFS) */
 .in-vframe{display:block;width:100%;height:560px;border:0;background:#fff}
@@ -419,7 +422,6 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-gframe{display:block;width:100%;height:max(560px,calc(100vh - 220px));border:0;background:#fff}
 /* Menu des séances : la prochaine et la dernière épinglées. */
 .in-mi .in-ic{vertical-align:-2px;color:var(--accent-h-ink)}
-.in-mi.in-on .in-ic{color:#fff}
 
 /* Présenté par : personnes qui présentent un point (ordre du jour et vue d'ensemble). */
 .in-tag.in-pres{background:var(--viol-s);color:var(--viol-ink)}
@@ -618,7 +620,7 @@ select.in-inp{padding-right:28px}
 .in-rcc{min-width:0;box-sizing:border-box}
 .in-rchead{display:flex;padding-bottom:10px}
 .in-rchd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;box-sizing:border-box;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:8px 12px}
-.in-rcname{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:999px;background:var(--accent);color:#fff;font-weight:800;font-size:12px}
+.in-rcname{display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:999px;background:var(--accent-s);color:var(--accent-h-ink);font-weight:800;font-size:12px}
 .in-rcstat{display:inline-flex;align-items:center;gap:5px;color:var(--muted);font-size:12px;font-weight:700}
 .in-rcm{display:flex;align-items:center;gap:10px;padding:16px 4px 8px;color:var(--muted);font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
 .in-rcm i{flex:1 1 auto;height:1px;background:var(--bg-d9dfe9,#d9dfe9)}
@@ -778,10 +780,8 @@ select.in-inp{padding-right:28px}
 .in-stside{display:flex;align-items:center;gap:5px;flex:none;padding-top:1px}
 .in-stproj{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;background:var(--accent-s);color:var(--accent-h-ink);font-size:11px;font-weight:800}
 .in-sta{font-size:12px;font-weight:800;color:var(--accent-h-ink)}
-.in-mi.in-on .in-sta{color:#fff}
-.in-mi.in-on .in-stproj{background:rgba(255,255,255,.22);color:#fff}
+.in-mi.in-on .in-stproj{background:var(--surface)}
 .in-hl{background:var(--bg-dfeaff,#dfeaff);color:var(--fg-1f4fb3,#1f4fb3);border-radius:4px;padding:0 2px;margin:0 -2px;font-weight:800}
-.in-mi.in-on .in-hl{background:rgba(255,255,255,.25);color:#fff}
 .in-mh.in-stg{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:4px;text-transform:none;letter-spacing:0;font-size:12px;color:var(--text)}
 .in-stgm{font-size:11px;font-weight:600;color:var(--muted)}
 .in-stnone{padding:6px 10px 8px;font-size:12px;font-weight:600;color:var(--muted)}

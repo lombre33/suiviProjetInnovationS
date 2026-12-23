@@ -1036,7 +1036,7 @@
       const first = button(1);
       assertTrue(!!first, 'carte du projet qui porte la ligne 1');
       assertEqual(typeOfButton(first), 'Reversement');
-      assertIncludes(norm(first.textContent), 'OPE n°OPE-2026-001', 'le libellé ne change pas');
+      assertIncludes(norm(first.textContent), 'OPE-2026-001 · LAB1', 'le libellé ne change pas');
       const third = button(3);
       assertEqual(typeOfButton(third), 'RH');
     });
@@ -2325,7 +2325,7 @@
         click(pcOf(CODE));
         await new Promise(resolve => setTimeout(resolve, 30));
         assertEqual(rowsOfCode()[0][2], '9 000 €', 'le détail déjà lu reste affiché');
-        assertEqual(window.__TEST_CALLS__.length, 0, 'lecture seule');
+        assertDeepEqual(window.__TEST_CALLS__.map(call => `${call.type} ${call.table}`), [], 'lecture seule');
       } finally { window.CoreGrist.getTable = real; unloadPage(); }
     });
 

@@ -404,7 +404,7 @@
     if (g.next || g.last) h += '<div class="mi-sep"></div>';
     if (g.upcoming.length) h += '<div class="mh">À venir</div>' + g.upcoming.map(se => item(se)).join('');
     if (g.past.length) h += '<div class="mh">Passées</div>' + g.past.map(se => item(se)).join('');
-    return h + '<div class="mi-sep"></div><button type="button" class="mi" ' + da('seance-new') + '><span>Nouvelle séance</span>' + ic('plus', 's') + '</button></div>';
+    return h + (h.endsWith('<div class="mi-sep"></div>') ? '' : '<div class="mi-sep"></div>') + '<button type="button" class="mi" ' + da('seance-new') + '><span>Nouvelle séance</span>' + ic('plus', 's') + '</button></div>';
   }
   // Choix de l'instance dans le bandeau (Antoine, 16/11/2026) : un bouton par instance principale (CTO Innovation, Comité innovation), l'instance
   // choisie en bleu, et une icône « Autres instances » (COPIL, COT, plus tard) ; une autre instance choisie prend la place d'un bouton. Même ligne
@@ -1981,9 +1981,19 @@
     root.className = 'in-root';
     root.innerHTML = '<div class="in-wrap"><div data-region="main"></div><div data-region="viewer"></div><div class="in-ppdock" data-region="dock" aria-label="Courrier lu par Publipostage+"></div></div>';
   }
+  // Document neuf : un écran vide = un titre, une phrase, un bouton qui règle (docs/ui-guidelines.md §8). Le nom saisi crée la ligne dans Grist, annulable par Ctrl+Z.
+  const firstInstanceHtml = () => '<section class="first" aria-label="Aucune instance"><span class="first-ico">' + ic('cal') + '</span><strong>Aucune instance</strong><span class="muted">Nommez la première pour préparer une séance.</span>'
+    + '<form data-first-inst><input type="text" class="inp" name="nom" aria-label="Nom de l\'instance" placeholder="Nom de l\'instance" autocomplete="off"><button type="submit" class="pillbtn">Créer l\'instance</button></form></section>';
+  function onSubmit(e) {
+    const form = e.target.closest && e.target.closest('[data-first-inst]'); if (!form) return;
+    e.preventDefault();
+    const field = form.elements.nom, nom = field.value.trim();
+    if (!nom) { field.focus(); toast('Écrivez d\'abord le nom de l\'instance.'); return; }
+    write([addOp('Instances', { Instances: nom })], { label: 'Créer l\'instance ' + nom }).then(([id]) => { if (id) toast('Instance « ' + nom + ' » créée.'); });
+  }
   function buildMain() {
     if (!S.loaded) return withPrefix('<div class="loading">' + (S.errorHtml || esc(S.error || 'Chargement…')) + '</div>');
-    if (!S.model.instances.length) return withPrefix('<div class="loading">Aucune instance dans la table Instances de Grist.</div>');
+    if (!S.model.instances.length) return withPrefix(firstInstanceHtml());
     if (recapOn()) {
       // Récap : ni séance affichée ni visionneuse (S.view.s vide : GFS, la relecture et l'invitation sont libérés) ; tout vient du modèle
       const RV = S.view = recapView();
@@ -3139,6 +3149,7 @@
     root.addEventListener('change', onChange);
     root.addEventListener('input', onInput);
     root.addEventListener('keydown', onKey);
+    root.addEventListener('submit', onSubmit);
     // Échap referme un menu, un réglage ou le plein cadre même quand le focus n'est plus dans la page : le clic qui l'a ouvert a refait l'écran, le bouton cliqué n'existe plus
     // et le focus est retombé sur <body> (constaté par le parcours du vrai index.html).
     document.addEventListener('keydown', e => {

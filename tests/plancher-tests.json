@@ -127,6 +127,7 @@
     "suite-instances-move.js": 17,
     "suite-instances-notes.js": 10,
     "suite-instances-options.js": 31,
+    "suite-instances-premiere.js": 5,
     "suite-instances-print.js": 18,
     "suite-instances-programmes.js": 19,
     "suite-instances-recap-dnd.js": 9,
@@ -209,6 +210,6 @@
     "suite-visa-mail.js": 68,
     "suite-xlsx-reader.js": 5,
     "suite-zero-impasse.js": 5,
-    "suite-zones-clic.js": 21
+    "suite-zones-clic.js": 25
   }
 }
