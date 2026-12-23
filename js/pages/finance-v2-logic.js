@@ -149,7 +149,7 @@
     if (row.gone) {
       // Les trois demandes (à la DR, à la gestion, à la personne qui suit le projet) sont celles du Contrôle de gestion : un seul texte, `CoreSignal` (recette du fil expert, 23/12/2026 : mêmes libellés) ; la demande de tête est la première.
       const asks = global.CoreSignal.asks('absente', { codes: row.codes });
-      return [{ key: 'gone', step: 'att', who: 'autre', label: 'Pas dans l\'envoi', to: asks[0].to, ask: asks[0].ask, why: `${code || 'Cette OPE'} n'est pas dans le dernier envoi d'UB Invest : numéro mal saisi, ou OPE pas encore rattachée au projet.`, asks }];
+      return [{ key: 'gone', step: 'att', who: 'autre', label: 'Pas dans l\'envoi', to: asks[0].to, ask: asks[0].ask, why: `${code || 'Cette OPE'} n'est pas dans le dernier envoi d'UB Invest : numéro mal saisi, ou OPE pas encore rattachée au projet.${(unit.otherCodes || []).length ? ` Un autre N° de ce projet est à importer : ${unit.otherCodes.join(', ')}.` : ''}`, asks }];
     }
     if (has('sans-ope')) {
       const waiting = (ctx.waiting && row.projects.flatMap(project => ctx.waiting.get(project.id) || [])) || [];

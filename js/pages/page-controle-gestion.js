@@ -81,7 +81,8 @@
   // Une pastille d'écart : orange (à vérifier), ou grise quand l'écart est normal (`tone` = 'mute') ; jamais de ✓ entre deux montants qui diffèrent (Antoine, 08/12/2026).
   const diffPill = (text, title, tone) => `<span class="cg-df${tone === 'bad' ? ' is-bad' : ''}${tone === 'mute' ? ' is-mute' : ''}" title="${esc(title)}">${text}</span>`;
   // Une OPE de Grist que le dernier envoi ne porte plus (23/12/2026, Antoine : « ça ne devrait jamais arriver, sauf erreur de saisie ») : ORANGE, « à vérifier ». Le constat dit de quel côté elle est : « Grist : OPE-xxxx, absente du dernier envoi ».
-  const absentWhy = unit => `Grist : ${unit.codes.join(', ')}, absente du dernier envoi d'UB Invest. Son montant n'est compté dans aucun total UB Invest. Numéro mal saisi (gestionnaire) ou OPE pas encore rattachée (DR) : à vérifier.`;
+  const otherWhy = unit => ((unit.otherCodes || []).length ? ` Un autre N° de ce projet est à importer : ${unit.otherCodes.join(', ')}.` : '');
+  const absentWhy = unit => `Grist : ${unit.codes.join(', ')}, absente du dernier envoi d'UB Invest. Son montant n'est compté dans aucun total UB Invest. Numéro mal saisi (gestionnaire) ou OPE pas encore rattachée (DR) : à vérifier.${otherWhy(unit)}`;
   const T_BUDGET = 'Déclaré UB Invest − budget de la fiche projet', T_INST = 'Installé sur l\'OPE − déclaré UB Invest', T_PAID = 'Payé (CP) − engagé (AE)';
   function linkBudget(unit) {
     if (unit.attP === null) return diffPill('sans projet', 'Cette ligne OPE n\'est reliée à aucun projet', 'bad');
@@ -222,7 +223,7 @@
     }
     if (key === 'sans-ope') return `Le projet a ${strong(unit.attP)} de budget et ${orange('aucune ligne OPE')} reliée.`;
     if (key === 'sans-projet') return `La ligne OPE (${strong(unit.attO)}) ${orange('n\'est reliée à aucun projet')}.`;
-    if (key === 'absente') return `${orange('Grist')} : ${unit.codes.map((code, index) => opeRef(code, unit.lineIds[index])).join(', ')}${unit.attP !== null ? ` · fiche projet ${strong(unit.attP)}` : ''} · numéro mal saisi, ou OPE pas encore rattachée`; // le libellé du cas dit « absente du dernier envoi » : « Grist » dit de quel côté elle est
+    if (key === 'absente') return `${orange('Grist')} : ${unit.codes.map((code, index) => opeRef(code, unit.lineIds[index])).join(', ')}${unit.attP !== null ? ` · fiche projet ${strong(unit.attP)}` : ''} · numéro mal saisi, ou OPE pas encore rattachée${esc(otherWhy(unit))}`; // le libellé du cas dit « absente du dernier envoi » : « Grist » dit de quel côté elle est
     if (key === 'sans-parent') return PCUI() ? PCUI().noteHtml(pcFirst(unit.projects.map(project => project.id)), true) : ''; // le libellé du cas est déjà devant
     if (key === 'ae') {
       // Déclaré à 0 : soit UB Invest ne déclare rien, soit il déclare un montant (l'export) que la ligne OPE de Grist n'a pas reçu : ce n'est pas la même chose à corriger.

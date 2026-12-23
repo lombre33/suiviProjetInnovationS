@@ -404,6 +404,8 @@
     const bareAll = bareUnitsOf(noOpe, dataset, finScope), bareShown = bareAll.filter(unit => unit.inScope), bareOut = bareAll.filter(unit => !unit.inScope);
     const offAll = !input.horsGrist ? [] : offGristUnitsOf({ financeurs, known: new Set(infoByKey.keys()), installes, consommes, findHolder: holderFinder(dataset), finScope, seenNeg }), offShown = offAll.filter(unit => unit.inScope);
     const opeShown = units.filter(unit => unit.inScope);
+    // Numéro peut-être mal saisi (recette du fil expert, 23/12) : une OPE du projet est absente de l'envoi, et une autre à son nom n'est pas dans Grist : les deux lignes le disent.
+    units.forEach(unit => { unit.otherCodes = unit.absent ? offShown.filter(off => off.holder && unit.projects.some(project => project.id === off.holder.id)).flatMap(off => off.codes) : []; });
     const out = units.filter(unit => !unit.inScope).concat(offAll.filter(unit => !unit.inScope));
     const severity = unit => (unit.cases.some(key => CASE_BY_KEY.get(key).tone === 'bad') ? 0 : (unit.cases.length ? 1 : 2));
     const sortKey = unit => unit.codes[0] || `~${unit.projects[0] ? unit.projects[0].acronyme : ''}`;
