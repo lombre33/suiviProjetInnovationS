@@ -209,7 +209,7 @@
       });
     });
 
-    it('un projet sans OPE dont UB Invest porte l\'OPE : une seule ligne, avec la fiche, l\'attribué, l\'installé et les codes, et « OPE à importer »', function () {
+    it('un projet sans OPE dont UB Invest porte l\'OPE : une seule ligne, avec la fiche, l\'attribué, l\'installé et les codes, et « À importer »', function () {
       const model = build(ROWS(), { projets: PROJETS().concat([theta()]) }), row = rowOf(model, 'OPE-2026-0003');
       assertEqual(model.every.filter(item => item.name === 'THETA').length, 1, 'le projet n\'est dit qu\'une fois');
       assertEqual(row.name, 'THETA'); assertEqual(row.values.g, 30000); assertEqual(row.values.att, 30000); assertEqual(row.values.inst, 30000);
@@ -230,13 +230,13 @@
       assertEqual(model.groups[model.groups.length - 1].name, G().NOT_IN_GRIST, 'les groupes sans programme en dernier');
     });
 
-    it('page : la ligne dit « OPE à importer » et « Dans l\'import » mène à son dossier, même sans projet dans Grist', async function () {
+    it('page : la ligne dit « À importer » et « Dans l\'import » mène à son dossier, même sans projet dans Grist', async function () {
       const K = window.__fvKit, data = K.tables((add, spent) => { add('BETA', Object.assign({ att: 1000 }, spent)); add('NOUVELLE', { att: 7000, projet: false, ligne: null }); });
       await K.on(data, async () => {
         const row = K.rowOf('NOUVELLE');
         const line = K.root().querySelector(`[data-fv-row="${CSS.escape(row.id)}"]`);
         assertTrue(!!line, 'la ligne est là');
-        assertIncludes(K.norm(line.textContent), 'OPE à importer');
+        assertIncludes(K.norm(line.textContent), 'À importer');
         const button = line.querySelector('[data-fv-import]');
         assertTrue(!!button && K.norm(button.textContent) === 'Dans l\'import');
         K.click(button);

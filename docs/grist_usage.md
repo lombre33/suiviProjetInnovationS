@@ -2404,7 +2404,7 @@ dernier envoi mais pas encore importée n'était ni comptée ni listée, sans un
   Comme une ligne OPE importée, l'OPE compte entière (tous ses financeurs), sous le financeur que dit l'export : **l'importer ne change pas le total**. Aucune anomalie, aucune écriture. `totalsOf` rend `offN` / `attOff`, compris dans
   `attO` et hors de la comparaison au budget des fiches. Les noms d'UB Invest viennent de `financeurSplit(...).names`.
 - **Contrôle de gestion** : groupe « Pas encore dans Grist » (avant « Sans N° OPE »), pastille « à importer », bouton « Dans l'import » au détail ; la ligne Total dit « dont X pas dans Grist ».
-- **Finance V2** : l'OPE d'un projet sans ligne OPE (nom exact) se dit sur la ligne du projet, avec « OPE à importer » ; une OPE sans projet reconnu fait sa propre ligne, dans son programme d'UB Invest (ou « Pas encore dans Grist »).
+- **Finance V2** : l'OPE d'un projet sans ligne OPE (nom exact) se dit sur la ligne du projet, avec « À importer » ; une OPE sans projet reconnu fait sa propre ligne, dans son programme d'UB Invest (ou « Pas encore dans Grist »).
   Dans l'onglet Import, elle reste dans la liste de son dossier (nouveau projet, projet à confirmer…) ; « Lire l'envoi » la compte dans le total du Dashboard.
 - Tests : `tests/suite-controle-ope-pas-dans-grist.js` (règle générale « déclaré = somme des lignes du dernier envoi », « importer ne change pas le total », Contrôle, Finance V2, gestes).
 

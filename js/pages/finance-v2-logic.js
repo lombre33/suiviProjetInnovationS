@@ -138,7 +138,7 @@
     // OPE du dernier envoi pas encore dans Grist : le geste est l'import ; une colonne dont le montant diffère reste orange (une coche = les mêmes montants).
     if (row.offs.length) {
       const { att, inst, ae, cp } = row.values;
-      const waits = [{ key: 'attend', step: 'att', who: 'moi', label: 'OPE à importer', codes: row.codes, why: `${code} : ${eur(att)} dans UB Invest (dernier envoi), et aucune ligne OPE à ce numéro dans Grist.` }];
+      const waits = [{ key: 'attend', step: 'att', who: 'moi', label: 'À importer', codes: row.codes, why: `${code} : ${eur(att)} dans UB Invest (dernier envoi), et aucune ligne OPE à ce numéro dans Grist.` }];
       if (inst !== null && Math.abs(inst - att) > C.TOLERANCE) waits.push({ key: 'install', step: 'inst', who: 'autre', label: 'Installé ≠ attribué', to: 'la gestion', ask: 'Peux-tu vérifier le montant de l\'OPE ?', why: `${eur(att)} attribués, ${eur(inst)} installés sur l'OPE.` });
       if (ae !== null && !(att < 0) && ae > att + C.TOLERANCE) waits.push({ key: 'ae', step: 'ae', who: 'autre', label: 'Engagé > attribué', to: 'la gestion', ask: 'Peux-tu vérifier les engagements de cette OPE ?', why: `${eur(ae)} engagés pour ${eur(att)} attribués.` });
       if (cp !== null && cp > ae + C.TOLERANCE) waits.push({ key: 'cp', step: 'cp', who: 'autre', label: 'Payé > engagé', to: 'la gestion', ask: 'Peux-tu vérifier les paiements de cette OPE ?', why: `${eur(cp)} payés pour ${eur(ae)} engagés.` });
@@ -153,7 +153,7 @@
     if (has('sans-ope')) {
       const waiting = (ctx.waiting && row.projects.flatMap(project => ctx.waiting.get(project.id) || [])) || [];
       if (unit.elsewhere && unit.elsewhere.length) return [{ key: 'rang', step: 'att', who: 'moi', label: 'OPE mal rangée', why: `${eur(unit.attP)} de budget sur l'OPE n° ${unit.rank} de la fiche, sans ligne OPE ; le projet porte ${unit.elsewhere.map(item => `${item.code} en OPE n° ${item.rank}`).join(', ')}.` }];
-      if (waiting.length) return [{ key: 'attend', step: 'att', who: 'moi', label: 'OPE à importer', codes: waiting, why: `${waiting.join(', ')} est dans le dernier envoi d'UB Invest, au nom de ce projet, et pas encore dans Grist.` }];
+      if (waiting.length) return [{ key: 'attend', step: 'att', who: 'moi', label: 'À importer', codes: waiting, why: `${waiting.join(', ')} est dans le dernier envoi d'UB Invest, au nom de ce projet, et pas encore dans Grist.` }];
       return [{ key: 'sans-ope', step: 'att', who: 'autre', label: 'Sans OPE', to: 'la DR', ask: 'Peux-tu rattacher son OPE dans UB Invest ?', why: `La fiche porte ${eur(unit.attP)}, et aucune OPE d'UB Invest n'est reliée à ce projet.` }];
     }
     if (has('sans-projet')) out.push({ key: 'sans-projet', step: 'att', who: 'moi', label: 'OPE sans projet', why: `${code} (${eur(unit.attO)}) n'est reliée à aucun projet de Grist.` });
