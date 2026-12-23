@@ -200,10 +200,31 @@
     const bar = questionOf(modal);
     const closer = (bar && bar._closer && bar._closer.isConnected && bar._closer) || modal.querySelector('[data-cp-close]');
     clearQuestion(modal, false);
+    if (bar && bar._next) return pass(modal, bar._next, bar._stay);
     if (!closer) return false;
     modal._guardPass = true;
     try { closer.click(); } finally { modal._guardPass = false; }
     return true;
+  }
+
+  // Quitter la fiche pour aller ailleurs (une autre page, le projet suivant : 23/12/2026) : la même question d'abord si une saisie serait perdue, puis `next()`. `stay` : la fenêtre reste
+  // ouverte, `next()` la remplit avec autre chose. Le repère « modifiée » tombe ici : il appartient à la fiche qu'on quitte.
+  function pass(modal, next, stay) {
+    if (!stay) {
+      const closer = modal.querySelector('[data-cp-close]');
+      modal._guardPass = true;
+      try { if (closer) closer.click(); } finally { modal._guardPass = false; }
+    }
+    modal.removeAttribute('data-cp-touched');
+    next();
+    return true;
+  }
+  function leave(modal, next, options) {
+    const stay = !!(options && options.stay);
+    if (!needsQuestion(modal)) return pass(modal, next, stay);
+    const bar = openQuestion(modal);
+    bar._next = next; bar._stay = stay;
+    return false;
   }
 
   // La croix : en capture sur le document, avant que la fenêtre ne traite elle-même le clic.
@@ -247,5 +268,5 @@
     document.querySelectorAll('.cp-modal').forEach(watch);
   }
 
-  global.WindowGuard = { requestClose, questionOpen, dismissQuestion, abandon, needsQuestion, tabbables, escape, watch };
+  global.WindowGuard = { requestClose, leave, questionOpen, dismissQuestion, abandon, needsQuestion, tabbables, escape, watch };
 })(window);

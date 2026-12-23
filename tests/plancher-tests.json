@@ -155,6 +155,7 @@
     "suite-ope-reversement.js": 33,
     "suite-ope-totaux.js": 66,
     "suite-ope-types.js": 120,
+    "suite-ou-en-est-il.js": 21,
     "suite-ouverture-sans-ecriture.js": 9,
     "suite-parcours-mesure-nouvel-onglet.js": 9,
     "suite-perf-trace.js": 12,

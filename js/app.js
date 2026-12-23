@@ -226,7 +226,7 @@ function openRequestedView(request) {
   if (attr) delete tabs[attr]; // la vue du contrôle de gestion est déjà dans l'adresse de la page
   restoreView(location); // affiche la page (le Dashboard en attendant une sous-page) sans rien écrire
   writeStoredView(location); // la plus récente : un rechargement de CET onglet la retrouve
-  pendingTabs = Object.keys(tabs).length ? { view, tabs } : null;
+  pendingTabs = Object.keys(tabs).length || target.goto ? { view, tabs, goto: target.goto || '' } : null;
   return location;
 }
 // Une fois toutes les tables lues et la sous-page ouverte : les onglets demandés (UB Invest / BO, Conventions, Annuaire…). Si la personne est
@@ -234,7 +234,9 @@ function openRequestedView(request) {
 async function applyPendingTabs() {
   const target = pendingTabs; pendingTabs = null;
   if (!target || !window.NewTab || visibleViewId() !== target.view) return false;
-  return (await window.NewTab.applyTabs(target.view, target.tabs)).length > 0;
+  const done = (await window.NewTab.applyTabs(target.view, target.tabs)).length > 0;
+  const goal = target.goto && window.ProjectFocus ? window.ProjectFocus.parse(target.goto) : null;
+  return goal ? window.ProjectFocus.open(goal.key, goal.id) : done; // la ligne d'un projet (fiche projet, To Do) ouverte dans un nouvel onglet
 }
 let newTabWired = false;
 function wireNewTabNav() {

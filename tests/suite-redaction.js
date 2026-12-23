@@ -807,7 +807,7 @@
         clickEdit();
         await waitFor(modalOpen, 'modale projet ouverte');
         assertEqual(projectModal().dataset.mode, 'edit', 'modification, pas création');
-        assertEqual(projectModal().querySelector('.cp-head h2').textContent, 'Modifier le projet');
+        assertEqual(projectModal().querySelector('.cp-head h2').textContent, 'NOTIFY', 'le titre dit quel projet (23/12/2026)');
         assertEqual(projectModal().querySelector('#cp-Acronyme').value, 'NOTIFY');
         assertEqual(projectModal().querySelector('#cp-Projet').value, 'Projet Notif');
         assertFalse(byId('view-redaction').classList.contains('hidden'), 'la page Rédaction reste affichée dessous');

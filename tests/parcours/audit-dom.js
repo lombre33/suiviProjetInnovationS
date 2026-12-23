@@ -104,9 +104,10 @@
     if (!fg) return null;
     return { back: canvas, fore: over([fg[0], fg[1], fg[2], fg[3] * cumulative], canvas) };
   }
+  // Une transition en cours (fondu d'une fenêtre, survol) fausse la mesure d'une couleur : on la mène à son terme avant de mesurer.
+  function endMovements() { try { document.getAnimations().forEach(animation => { try { animation.finish(); } catch (err) { /* animation infinie */ } }); } catch (err) { /* navigateur sans getAnimations */ } }
   window.__contrastProblems = function (minRatio) {
-    // Une transition en cours (fondu d'une fenêtre, survol) fausse la mesure : on la mène à son terme avant de mesurer.
-    try { document.getAnimations().forEach(animation => { try { animation.finish(); } catch (err) { /* animation infinie */ } }); } catch (err) { /* navigateur sans getAnimations */ }
+    endMovements();
     const found = [];
     const min = minRatio || 3;
     const all = document.body.querySelectorAll('*');
@@ -191,6 +192,7 @@
     }
 
     // --- boutons grisés, noms accessibles ---
+    endMovements();
     document.querySelectorAll('button:disabled, input:disabled, select:disabled, textarea:disabled, [aria-disabled="true"]').forEach(el => {
       if (!visible(el)) return;
       const why = (el.getAttribute('title') || (el.closest('label') || el).getAttribute('title') || '').trim();

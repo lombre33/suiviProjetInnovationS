@@ -62,16 +62,19 @@
     if (tabs && typeof tabs === 'object' && !Array.isArray(tabs)) Object.keys(tabs).forEach(key => { if (/^data-[\w-]+$/.test(key) && typeof tabs[key] === 'string') out[key] = tabs[key]; });
     return out;
   }
+  // La ligne d'un projet à montrer dans la page (« conv:12 », js/core/project-focus.js) : une destination connue et un identifiant, rien d'autre.
+  const cleanGoto = value => (global.ProjectFocus && global.ProjectFocus.parse(value) ? String(value) : '');
   function saveRequests(list) {
     if (!list.length) { removeRaw(REQUEST_KEY); return true; }
     return writeRaw(REQUEST_KEY, JSON.stringify(list));
   }
-  function postRequest(view, id, now, tabs) {
+  function postRequest(view, id, now, tabs, goto) {
     const at = now === undefined ? Date.now() : now;
     const list = loadRequests(at);
     const request = { id, view, at, from: tabId() };
     const clean = cleanTabs(tabs);
     if (Object.keys(clean).length) request.tabs = clean;
+    if (cleanGoto(goto)) request.goto = cleanGoto(goto);
     list.push(request);
     return saveRequests(list);
   }
@@ -88,7 +91,7 @@
     const taken = list.splice(index, 1)[0];
     saveRequests(list);
     writeRaw(ACK_KEY, taken.id);
-    return { view: taken.view, tabs: cleanTabs(taken.tabs) };
+    return Object.assign({ view: taken.view, tabs: cleanTabs(taken.tabs) }, cleanGoto(taken.goto) ? { goto: taken.goto } : {});
   }
   function takeRequest(now) { const target = takeTarget(now); return target ? target.view : ''; }
 
@@ -117,12 +120,16 @@
   const groupSelector = group => `${group.within || ''}[${group.attr}]`;
   // Tout ce qui est une entrée de navigation (à jour des groupes ajoutés après coup).
   function controlSelector() {
-    return ['.nav-btn[data-view]', '[data-subnav]'].concat(tabGroups().map(groupSelector)).join(',');
+    return ['.nav-btn[data-view]', '[data-subnav]', '[data-goto]'].concat(tabGroups().map(groupSelector)).join(',');
   }
   // La destination d'un élément { view, tabs } : « view » = page, « tabs » = onglets à y choisir ; null si ce n'est pas une entrée de navigation.
   function targetOf(element) {
     const start = element && element.nodeType === 3 ? element.parentElement : element;
-    if (!start || !start.closest || start.closest(WINDOW_SELECTOR)) return null;
+    if (!start || !start.closest) return null;
+    // Un bouton qui mène à la ligne d'un projet dans une autre page : une entrée de navigation, même posé dans une fenêtre (fiche projet).
+    const jump = start.closest('[data-goto]');
+    if (jump) return global.ProjectFocus ? global.ProjectFocus.targetOf(jump) : null;
+    if (start.closest(WINDOW_SELECTOR)) return null;
     const bar = start.closest('.nav-btn[data-view]');
     if (bar) return { view: bar.getAttribute('data-view'), tabs: {} };
     const entry = start.closest('[data-subnav]');
@@ -286,7 +293,7 @@
   }
   function launch(target, result) {
     const url = result.url, id = newId();
-    if (!postRequest(target.view, id, undefined, target.tabs)) { toast('Ouverture dans un nouvel onglet impossible : le navigateur bloque le stockage du widget.', true); return false; }
+    if (!postRequest(target.view, id, undefined, target.tabs, target.goto)) { toast('Ouverture dans un nouvel onglet impossible : le navigateur bloque le stockage du widget.', true); return false; }
     global.open(url, '_blank', 'noopener');
     watchAck(id, result);
     return true;
