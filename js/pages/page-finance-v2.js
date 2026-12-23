@@ -227,7 +227,7 @@
     return `<span${value ? '' : ' class="fv-mu"'}>${esc(plain(value))}</span>`;
   }
   function missingHtml(row, key) {
-    const unit = row.unit;
+    const unit = row.offs[0] || row.unit; // des OPE pas encore dans Grist sur la ligne d'un projet : la cause d'un montant pas reçu est la leur
     if (key === 'inst' && unit.instState === 'divergent') return `<span class="fv-mu" title="${esc(`UB Invest donne plusieurs montants pour cette OPE${unit.instValues && unit.instValues.length ? ` : ${unit.instValues.map(eur).join(', ')}` : ''}. Aucun n'est choisi.`)}">plusieurs</span>`;
     if (key === 'inst') return `<span class="fv-mu" title="${esc(global.ControlGestionPage.instWhyText(unit))}">pas reçu</span>`; // la cause et le geste, avec les mots du Contrôle
     return `<span class="fv-mu" title="${esc(`${{ inst: 'Le montant total de l\'OPE', ae: 'L\'engagé', cp: 'Le payé' }[key]} n'est pas dans le dernier envoi d'UB Invest`)}">pas reçu</span>`;
@@ -237,13 +237,13 @@
     const sub = [row.codes.length ? row.codes.map(code => `<span>${esc(code)}</span>`).join(' + ') : (row.bares.length ? `<span${unit.bare ? '' : ' title="Financement rapproché du projet par son nom exact"'}>Sans N° OPE</span>` : 'Sans OPE'), row.type && row.type !== 'Projet' ? esc(row.type) : '', row.financeur && L.bailleurClass(row.financeur) !== 'inn' ? esc(row.financeur) : ''].filter(Boolean).join(' · ');
     const project = row.projects[0];
     return `<tr class="fv-r${open ? ' is-open' : ''}" data-fv-row="${esc(row.id)}"><td><button type="button" class="fv-nb" data-fv-toggle-row aria-expanded="${open}" title="${esc(row.titles || row.name)}"><span class="fv-nl"><span class="fv-nm"${project ? ` data-fv-project="${esc(project.id)}"` : ''}>${esc(row.name)}</span>${row.more ? `<span class="fv-more" title="${esc(row.projects.map(item => item.label).join(', '))}">+${row.more}</span>` : ''}</span><span class="fv-op">${sub}</span></button></td>`
-      + `${stepsNow().map(([key]) => `<td title="${esc(state.model.sources[key])}">${cellHtml(row, key, part)}</td>`).join('')}<td>${row.known ? rateHtml({ ae: unit.ae, cp: unit.cp, att: unit.attO }) : DASH()}</td><td><div class="fv-do">${doHtml(row)}</div></td></tr>${open ? detailHtml(row) : ''}`;
+      + `${stepsNow().map(([key]) => `<td title="${esc(state.model.sources[key])}">${cellHtml(row, key, part)}</td>`).join('')}<td>${row.known ? rateHtml({ ae: row.values.ae, cp: row.values.cp, att: row.values.att }) : DASH()}</td><td><div class="fv-do">${doHtml(row)}</div></td></tr>${open ? detailHtml(row) : ''}`;
   }
   const button = (attrs, label, title, cls) => `<button type="button" class="fv-b${cls ? ` ${cls}` : ''}" ${attrs}${title ? ` title="${esc(title)}"` : ''}>${esc(label)}</button>`;
   // Une seule chose par ligne : un bouton qui écrit, ou un constat et le message à copier, ou un retard.
   function doHtml(row) {
     const issue = row.issue;
-    if (!issue) return row.missing.length ? `<span class="fv-mu" title="${esc(row.missing.includes('inst') ? global.ControlGestionPage.instWhyText(row.unit) : row.quiet)}">${row.missing.includes('inst') ? 'Installé' : 'Consommé'} pas reçu</span>` : `<span class="fv-ok is-ok" title="${esc(row.quiet)}">✓</span>`;
+    if (!issue) return row.missing.length ? `<span class="fv-mu" title="${esc(row.missing.includes('inst') ? global.ControlGestionPage.instWhyText(row.offs[0] || row.unit) : row.quiet)}">${row.missing.includes('inst') ? 'Installé' : 'Consommé'} pas reçu</span>` : `<span class="fv-ok is-ok" title="${esc(row.quiet)}">✓</span>`;
     if (issue.who === 'suivi') return `<span class="fv-mu" title="${esc(issue.why)}">${esc(issue.label)}</span>`;
     if (issue.key === 'ligne') return `<span class="fv-two"><span class="fv-wr" title="${esc(issue.why)}">${esc(issue.label)}</span>${takeButton(row)}</span>`;
     const said = `<span class="${issue.grey ? 'fv-mu' : 'fv-wr'}" title="${esc([issue].concat(row.also).map(item => item.why).join('\n'))}">${esc(issue.label)}${row.also.length ? ` +${row.also.length}` : ''}</span>`;
@@ -273,16 +273,16 @@
     // « Détail BO » éteint : l'attribué par exercice seul ; allumé : l'engagé et le payé de l'Import BO à côté, et le total de l'OPE chez UB Invest dessous (deux sources, deux lignes).
     const bo = state.settings.bo, own = Y.years.filter(item => bo || item.att), cols = (att, ae, cp) => (bo ? [att, ae, cp] : [att]);
     const years = own.length || Y.rest ? `<table class="fv-mini"><thead><tr><th scope="col">Exercice</th><th scope="col" title="${esc(sourcesOf(state.model.ctx, []).att)}">Attribué</th>${bo ? ['Engagé, BO', 'Payé, BO'].map(name => `<th scope="col" title="${esc(state.model.sources.bo)}">${name}</th>`).join('') : ''}</tr></thead><tbody>${own.map(item => line(item.year, cols(item.att || null, item.ae, item.cp))).join('')}`
-      + `${Y.rest ? line('Non réparti', cols(Y.rest, null, null)) : ''}${line('Total', cols(row.values.att, Y.bo.ae, Y.bo.cp), 'is-tot')}${bo && row.known ? line('OPE, UB Invest', [undefined, unit.ae, unit.cp], 'is-tot') : ''}</tbody></table>` : '<p class="fv-mu">Rien reçu pour cette ligne.</p>';
+      + `${Y.rest ? line('Non réparti', cols(Y.rest, null, null)) : ''}${line('Total', cols(row.values.att, Y.bo.ae, Y.bo.cp), 'is-tot')}${bo && row.known ? line('OPE, UB Invest', [undefined, row.values.ae, row.values.cp], 'is-tot') : ''}</tbody></table>` : '<p class="fv-mu">Rien reçu pour cette ligne.</p>';
     const fund = funds.length ? `<table class="fv-mini"><tbody>${funds.map(item => `<tr><th scope="row">${esc(item.label)}<span class="fv-mu">${esc([item.date ? F.frDate(item.date) : '', item.who && L.bailleurClass(item.who) !== 'inn' ? item.who : ''].filter(Boolean).map(text => ` · ${text}`).join(''))}</span></th><td><span>${esc(plain(item.amount))}</span></td></tr>`).join('')}</tbody></table>` : '<p class="fv-mu">Aucun financement dans le dernier envoi.</p>';
     const shares = row.projects.length ? `<h4>${row.projects.length > 1 ? 'Ses projets, fiche Grist' : 'Son projet, fiche Grist'}</h4><table class="fv-mini"><tbody>${row.projects.map(project => `<tr><th scope="row"><button type="button" class="fv-lk" data-fv-open="${esc(project.id)}" title="${esc(`Ouvre la fiche : ${project.titre || project.acronyme}`)}">${esc(project.label)}</button></th><td><span>${esc(plain((unit.projects.find(item => item.id === project.id) || {}).amount))}</span></td></tr>`).join('')}</tbody></table>` : '';
     return `<tr class="fv-d"><td colspan="${stepsNow().length + 3}">${why}<div class="fv-cols"><section><h4>Par exercice</h4>${years}</section><section><h4>Financements d'UB Invest</h4>${fund}${shares}</section><section><h4>L'OPE</h4>${opeHtml(row)}</section></div></td></tr>`;
   }
   function opeHtml(row) {
     const unit = row.unit, ctx = state.model.ctx;
-    const ub = global.CoreUbLink ? global.CoreUbLink.projectLinkHtml(global.CoreUbLink.fromLines(ctx.lines.concat(row.bares.length ? global.DashboardPage.state.noOpeRaw || [] : []).filter(line => (row.bares.length ? row.bares.some(item => Number(line.id) === Number(item.exportId)) : unit.keys.includes(L.opeKey(line.N_OPE))))), 'fv-lk') : '';
+    const ub = global.CoreUbLink ? global.CoreUbLink.projectLinkHtml(global.CoreUbLink.fromLines(ctx.lines.concat(row.bares.length ? global.DashboardPage.state.noOpeRaw || [] : []).filter(line => (row.bares.length ? row.bares.some(item => Number(line.id) === Number(item.exportId)) : row.keys.includes(L.opeKey(line.N_OPE))))), 'fv-lk') : '';
     const lines = unit.lineIds.map(id => ctx.ligneById.get(Number(id))).filter(Boolean);
-    if (!lines.length) return `<p class="fv-mu">${row.bares.length ? 'Pas encore d\'OPE pour ce financement.' : 'Aucune ligne OPE reliée.'}</p>${ub}`;
+    if (!lines.length) return `<p class="fv-mu">${row.offs.length ? 'Pas encore dans Grist : à importer.' : (row.bares.length ? 'Pas encore d\'OPE pour ce financement.' : 'Aucune ligne OPE reliée.')}</p>${ub}`;
     return lines.map(line => {
       const type = global.OpeType ? global.OpeType.typeOf(line) : '', code = CoreUtils.opeLabel ? CoreUtils.opeLabel(line) : line.N_OPE;
       const to = type === 'Reversement' && global.OpeReversement ? global.OpeReversement.targetsOf(line.id).map(item => item.name).filter(Boolean) : [];

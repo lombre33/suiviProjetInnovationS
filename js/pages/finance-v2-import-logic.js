@@ -54,7 +54,7 @@
   function scopeOf({ compare, v2, settings }) {
     const S = settings || {}, ctx = v2.ctx, every = v2.every || [], scoped = new Set(v2.scoped || []), nodes = (compare && compare.ready ? compare.programmes : []).flatMap(group => group.projects);
     const byKey = new Map(), byProject = new Map(), byName = new Map(), push = (map, key, row) => { if (!map.has(key)) map.set(key, []); map.get(key).push(row); };
-    every.forEach(row => { row.unit.keys.forEach(key => push(byKey, key, row)); row.projects.forEach(project => push(byProject, Number(project.id), row)); row.bares.forEach(item => push(byName, sameName(item.name), row)); });
+    every.forEach(row => { row.keys.forEach(key => push(byKey, key, row)); row.projects.forEach(project => push(byProject, Number(project.id), row)); row.bares.forEach(item => push(byName, sameName(item.name), row)); });
     const rowsOf = node => uniq(node.opes.flatMap(ope => (ope.key && byKey.get(ope.key)) || []).concat(node.project ? node.family.flatMap(member => byProject.get(Number(member.id)) || []) : []).concat(node.opes.some(ope => !ope.key) ? byName.get(sameName(node.name)) || [] : [])); // un financement sans N° OPE se reconnaît au nom qu'UB Invest lui donne
 
     // Les filtres de la page valent ici aussi. Un projet déjà dans le tableau suit ses lignes ; un nouveau se reconnaît à son nom, son N° OPE et son programme (il n'a ni statut ni type).
@@ -82,7 +82,7 @@
     const staleCodes = new Set();
     v2.scoped.forEach(row => {
       const issue = row.issue;
-      if (!issue || issue.who !== 'moi') return;
+      if (!issue || issue.who !== 'moi' || row.unit.offGrist) return; // une OPE pas encore dans Grist sans ligne de projet : son dossier la dit, dans sa liste (nouveau projet, projet à confirmer…)
       busy.add(row);
       if (issue.key === 'ligne') {
         row.unit.keys.forEach(key => staleCodes.add(key));
@@ -168,6 +168,8 @@
     ['coupe', 'ecrase'].forEach(group => out.get(group).forEach(item => (byProject.get(Number(item.names.id)) || []).forEach(row => busy.add(row))));
     const none = v2.scoped.filter(row => !busy.has(row)).sort(byLabel);
     out.forEach(items => items.sort(byLabel));
+    // Les lignes du tableau que porte chaque dossier : « Dans l'import » sur une ligne retrouve son dossier, quel que soit le groupe où il est.
+    out.forEach(items => items.forEach(item => { const node = item.node && nodes.find(one => one.key === item.node); if (node) item.rows = rowsOf(node).map(row => row.id); }));
 
     const groups = GROUPS.map(([id, label, help]) => ({ id, label, help, items: out.get(id) })).filter(group => group.items.length);
     return { groups, fix: groups.reduce((total, group) => total + (group.id === 'later' ? 0 : group.items.length), 0), ready: write, loose, readyKeys: kept.map(node => node.key), signal, none, nodes };
@@ -180,7 +182,7 @@
   }
 
   // --- « Lire l'envoi » : où sont passées les lignes du dernier envoi. Des sommes de lignes, rien d'autre. ------------------------------------------------------------------------------
-  // lines : les lignes du dernier envoi (avec et sans N° OPE), au réglage « négatifs » de la page ; `inGrist(ligne)` : cette ligne est-elle dans le tableau du Dashboard ?
+  // lines : les lignes du dernier envoi (avec et sans N° OPE), au réglage « négatifs » de la page ; `inGrist(ligne)` : son OPE est-elle déjà dans Grist (ou sans N° OPE) ? Toutes sont dans le Dashboard.
   function envoi(lines, fin, inGrist) {
     const mine = line => fin === 'both' || (L.bailleurClass(line.Financeur) === 'inn' ? 'inn' : 'idex') === fin, add = list => ({ n: list.length, att: Math.round(list.reduce((total, line) => total + num(line.Montant_attribue), 0) * 100) / 100 });
     const here = lines.filter(mine), other = lines.filter(line => !mine(line)), known = here.filter(inGrist), wait = here.filter(line => !inGrist(line));

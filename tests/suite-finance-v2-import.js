@@ -250,12 +250,12 @@
   });
 
   describe('Finance V2, import : l\'envoi, le BO, les notes', function () {
-    it('« Lire l\'envoi » : ses lignes sont toutes comptées, une fois ; « Dans le Dashboard » est le total du tableau, à l\'euro', async function () {
+    it('« Lire l\'envoi » : ses lignes sont toutes comptées, une fois ; son total est celui du tableau, à l\'euro', async function () {
       await on(async () => {
         click(root().querySelector('[data-fv-read]'));
         const rows = Array.from(root().querySelectorAll('.fv-envoi tbody tr')).map(tr => Array.from(tr.children).map(cell => T().norm(cell.textContent))), n = i => T().number(rows[i][1]), eur = i => T().number(rows[i][2]);
-        assertDeepEqual(rows.map(row => row[0]), ['Dans le Dashboard', 'OPE pas encore dans Grist', 'Total InnovationS, à comparer au site UB Invest filtré sur InnovationS', 'Autre financeur, hors filtres']);
-        assertEqual(n(0) + n(1), n(2)); assertEqual(eur(0) + eur(1), eur(2)); assertEqual(eur(0), T().model().totals.shown.att, 'le même chiffre que l\'en-tête du Dashboard');
+        assertDeepEqual(rows.map(row => row[0]), ['OPE dans Grist et financements sans N° OPE', 'OPE pas encore dans Grist', 'Total InnovationS du Dashboard, à comparer au site UB Invest filtré sur InnovationS', 'Autre financeur, hors filtres']);
+        assertEqual(n(0) + n(1), n(2)); assertEqual(eur(0) + eur(1), eur(2)); assertEqual(eur(2), T().model().totals.shown.att, 'le même chiffre que l\'en-tête du Dashboard : les OPE pas encore dans Grist y sont');
         const sent = (await window.grist.docApi.fetchTable('Import_Financements')); assertEqual(n(2) + n(3), sent.id.length); assertEqual(eur(2) + eur(3), sent.Montant_attribue.reduce((a, b) => a + b, 0));
       });
     });

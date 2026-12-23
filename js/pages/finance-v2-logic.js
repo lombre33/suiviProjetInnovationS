@@ -61,7 +61,7 @@
     const lignes = kept('lignes', raw.lignes), depenses = kept('depenses', raw.depenses), lines = kept('export', raw.exportRaw), noOpe = kept('export', raw.noOpeRaw);
     const financeurs = L.financeurSplit(lines), decisions = L.decisionSplit(lines), opeDates = L.opeDatesSplit(lines);
     const dataset = L.buildDataset({ projets: raw.projets || [], programmes: raw.programmes || [], lignes, depenses, grandsProgrammes: raw.grands || [], refNames: raw.refNames || {}, financeurs, decisions, opeDates });
-    const model = C.compute({ dataset, lignes, grands: raw.grands || [], depenses, financeurs, installes: L.installeSplit(raw.exportRaw || []), consommes: L.consommeSplit(raw.exportRaw || []), noOpe, negatives: at, bailleur: { innovations: settings.fin !== 'idex', idex: settings.fin !== 'inn' } }); // `negatives` : le réglage de CET écran (R4 : la valeur d'envoi comparée à la copie de Grist se lit comme elle)
+    const model = C.compute({ dataset, lignes, grands: raw.grands || [], depenses, financeurs, installes: L.installeSplit(raw.exportRaw || []), consommes: L.consommeSplit(raw.exportRaw || []), noOpe, horsGrist: true, negatives: at, bailleur: { innovations: settings.fin !== 'idex', idex: settings.fin !== 'inn' } }); // `negatives` : le réglage de CET écran (R4 : la valeur d'envoi comparée à la copie de Grist se lit comme elle)
     return { model, dataset, lignes, depenses, lines, decisions, opeDates, bo: boByYear(depenses), boDate: boDate(raw.depenses), projects: new Map(dataset.projects.map(project => [project.id, project])), ligneById: new Map(lignes.map(row => [Number(row.id), row])) };
   }
   // L'Import BO par OPE et par exercice : des sommes de lignes, rien d'autre. Map(N° OPE → { année: { ae, cp } }).
@@ -89,30 +89,35 @@
   // ctx : ce que `read` rend, plus { now: année en cours, today: AAAA-MM-JJ, waiting: Map(id de projet → [N° OPE]) }.
   // `bares` : les financements d'UB Invest sans N° OPE au nom de ce projet sans OPE. Le Contrôle en fait deux lignes (le budget d'un côté, l'attribué de l'autre) ; ici le projet n'est dit qu'une fois,
   // avec ses deux montants. Les totaux restent la somme des mêmes unités (`row.units`).
-  function rowOf(unit, ctx, joined) {
-    const bares = unit.bare ? [unit] : joined || [];
+  // `waiting` : de même, ses OPE du dernier envoi pas encore dans Grist (Antoine, 23/12/2026 : le total doit être celui d'UB Invest) ; une OPE de cette sorte sans projet reconnu fait sa propre ligne.
+  function rowOf(unit, ctx, joined, waiting) {
+    const bares = unit.bare ? [unit] : joined || [], offs = unit.offGrist ? [unit] : waiting || [];
+    const keys = offs.length ? offs.flatMap(item => item.keys) : unit.keys;
     const projects = unit.projects.map(item => ctx.projects.get(item.id)).filter(Boolean), first = projects[0] || (unit.holder ? ctx.projects.get(unit.holder.id) : null) || null;
     const lignes = unit.lineIds.map(id => ctx.ligneById.get(Number(id))).filter(Boolean);
     const types = global.OpeType ? uniq(lignes.map(row => global.OpeType.typeOf(row))) : [];
-    const known = unit.bare ? ctx.programmeOf(unit.programme) : '';
-    const dates = L.datesOfOpe(ctx.opeDates, unit.keys), byYear = {};
-    unit.keys.forEach(key => Object.entries(ctx.bo.get(key) || {}).forEach(([year, item]) => { const to = byYear[year] || (byYear[year] = { ae: 0, cp: 0 }); to.ae += item.ae; to.cp += item.cp; }));
+    const known = unit.bare || unit.offGrist ? ctx.programmeOf(unit.programme) : '';
+    const dates = L.datesOfOpe(ctx.opeDates, keys), byYear = {};
+    keys.forEach(key => Object.entries(ctx.bo.get(key) || {}).forEach(([year, item]) => { const to = byYear[year] || (byYear[year] = { ae: 0, cp: 0 }); to.ae += item.ae; to.cp += item.cp; }));
     const row = {
-      id: unit.id, unit, bares, units: unit.bare ? bares : [unit].concat(bares), yearsO: bares.length ? addYears(bares) : unit.yearsO, projects, byYear, start: dates.start, end: dates.end || uniq(lignes.map(item => L.isoDate(item.Date_fin_OPE))).sort().pop() || '',
-      name: projects.length ? projects[0].label : (unit.bare ? (unit.holder ? unit.holder.label : unit.name || 'Projet non précisé') : unit.libelle || ctx.nameInUb(unit) || 'Sans projet'), more: Math.max(0, projects.length - 1),
+      id: unit.id, unit, bares, offs, keys, units: unit.bare ? bares : [unit].concat(bares, unit.offGrist ? [] : offs), yearsO: bares.length || offs.length ? addYears(bares.concat(offs)) : unit.yearsO, projects, byYear, start: dates.start, end: dates.end || uniq(lignes.map(item => L.isoDate(item.Date_fin_OPE))).sort().pop() || '',
+      name: projects.length ? projects[0].label : (unit.bare || unit.offGrist ? (unit.holder ? unit.holder.label : unit.name || 'Projet non précisé') : unit.libelle || ctx.nameInUb(unit) || 'Sans projet'), more: Math.max(0, projects.length - 1),
       titles: uniq(projects.map(project => project.titre || project.acronyme)).join(' ; '),
-      codes: unit.codes.filter(Boolean), financeur: unit.bailleur || '', type: types[0] || (unit.bare || unit.noLine ? '' : NO_TYPE), types,
-      programme: unit.bare ? (first ? first.programme : known) || C.NO_OPE : (projects.length ? unit.programme || C.NO_PROGRAMME : C.NO_PROJECT),
+      codes: (offs.length ? offs.flatMap(item => item.codes) : unit.codes).filter(Boolean), financeur: unit.bailleur || '', type: types[0] || (unit.bare || unit.noLine || unit.offGrist ? '' : NO_TYPE), types,
+      programme: unit.bare || unit.offGrist ? (first ? first.programme : known) || (unit.bare ? C.NO_OPE : C.NOT_IN_GRIST) : (projects.length ? unit.programme || C.NO_PROGRAMME : C.NO_PROJECT),
       statuts: uniq(projects.map(project => project.statut)), closed: projects.length > 0 && projects.every(project => isClosed(project.statut))
     };
     row.axe = first && !(unit.bare && !unit.holder) ? first.axe || NO_AXE : (ctx.axeOf(row.programme) || NO_AXE);
     // Une OPE de Grist que le dernier envoi ne porte pas (R2) : rien n'est affiché côté UB Invest, ni 0, ni copie de Grist.
     row.gone = !unit.bare && !unit.noLine && unit.ubFrom === 'envoi' && !unit.inEnvoi;
-    row.known = !unit.bare && !unit.noLine && !row.gone && !unit.consoUnread;   // l'engagé et le payé sont-ils reçus ?
+    // l'engagé et le payé sont-ils reçus ?
+    row.known = offs.length ? offs.every(item => !item.consoUnread) : !unit.bare && !unit.noLine && !row.gone && !unit.consoUnread;
+    const got = field => (row.known ? (offs.length ? sum(offs, item => item[field]) : unit[field]) : null);
     row.values = {
-      g: unit.attP, att: bares.length ? sum(bares, item => item.attO) : (unit.noLine || row.gone ? null : unit.attO), inst: unit.inst, ae: row.known ? unit.ae : null, cp: row.known ? unit.cp : null
+      g: unit.attP, att: bares.length || offs.length ? sum(bares.concat(offs), item => item.attO) : (unit.noLine || row.gone ? null : unit.attO),
+      inst: offs.length ? (!bares.length && offs.every(item => item.inst !== null) ? sum(offs, item => item.inst) : null) : unit.inst, ae: got('ae'), cp: got('cp')
     };
-    row.search = L.fold([row.name, row.titles, projects.map(project => `${project.label} ${project.typeText || ''}`).join(' '), row.codes.join(' '), unit.libelle, unit.search, bares.map(item => item.search || item.name).join(' '), row.programme].join(' '));
+    row.search = L.fold([row.name, row.titles, projects.map(project => `${project.label} ${project.typeText || ''}`).join(' '), row.codes.join(' '), unit.libelle, unit.search, bares.concat(offs).map(item => item.search || item.name).join(' '), row.programme].join(' '));
     row.missing = missingOf(row);
     const issues = issuesOf(row, ctx);
     row.issue = issues[0] || null; row.also = issues.slice(1);
@@ -130,6 +135,15 @@
     // Une attribution négative (recette d'un autre programme) est hors reporting : masquée, elle ne se dit nulle part ; affichée, c'est un projet comme les autres (la fiche se compare), sauf pour ce
     // qui n'a pas de sens sur un montant négatif : « Engagé > attribué » et le taux.
     if (!ctx.neg && unit.attW < 0) return [];
+    // OPE du dernier envoi pas encore dans Grist : le geste est l'import ; une colonne dont le montant diffère reste orange (une coche = les mêmes montants).
+    if (row.offs.length) {
+      const { att, inst, ae, cp } = row.values;
+      const waits = [{ key: 'attend', step: 'att', who: 'moi', label: 'OPE à importer', codes: row.codes, why: `${code} : ${eur(att)} dans UB Invest (dernier envoi), et aucune ligne OPE à ce numéro dans Grist.` }];
+      if (inst !== null && Math.abs(inst - att) > C.TOLERANCE) waits.push({ key: 'install', step: 'inst', who: 'autre', label: 'Installé ≠ attribué', to: 'la gestion', ask: 'Peux-tu vérifier le montant de l\'OPE ?', why: `${eur(att)} attribués, ${eur(inst)} installés sur l'OPE.` });
+      if (ae !== null && !(att < 0) && ae > att + C.TOLERANCE) waits.push({ key: 'ae', step: 'ae', who: 'autre', label: 'Engagé > attribué', to: 'la gestion', ask: 'Peux-tu vérifier les engagements de cette OPE ?', why: `${eur(ae)} engagés pour ${eur(att)} attribués.` });
+      if (cp !== null && cp > ae + C.TOLERANCE) waits.push({ key: 'cp', step: 'cp', who: 'autre', label: 'Payé > engagé', to: 'la gestion', ask: 'Peux-tu vérifier les paiements de cette OPE ?', why: `${eur(cp)} payés pour ${eur(ae)} engagés.` });
+      return waits;
+    }
     if (row.bares.length) return [{ key: 'bare', step: 'ae', who: 'suivi', grey: true, label: 'Attribué sans N° OPE', to: 'la DR', ask: 'Peux-tu créer l\'OPE, ou la rattacher au projet, dans UB Invest ?', why: `${eur(row.values.att)} attribués dans UB Invest, sans N° d'OPE : l'OPE n'est pas encore créée, ou pas encore rattachée au projet.${unit.bare ? '' : ' Rapproché du projet par son nom exact.'}` }];
     // Antoine, 23/12/2026 : une OPE de Grist que le dernier envoi ne porte pas, « ce n'est pas du tout censé arriver, sauf erreur de saisie sur UB Invest » : orange, à vérifier. Rien d'affiché côté UB Invest, donc aucun écart chiffré.
     if (row.gone) return [{ key: 'gone', step: 'att', who: 'autre', label: 'Pas dans l\'envoi', to: 'la DR', ask: 'Peux-tu rattacher cette OPE à son projet dans UB Invest ?', why: `${code || 'Cette OPE'} n'est pas dans le dernier envoi d'UB Invest : numéro mal saisi, ou OPE pas encore rattachée au projet.`, asks: [
@@ -188,7 +202,7 @@
     return { from, to, delta: cents(to - from), causes: rest ? causes.concat([{ key: '', label: 'Arrondis (0,50 € au plus par ligne)', n: 0, delta: rest }]) : causes };
   }
   // Ce qu'UB Invest n'a pas envoyé pour cette ligne : une OPE du dernier envoi, sans son installé, son engagé ou son payé. Une ligne sans OPE n'attend rien.
-  const missingOf = row => (row.unit.bare || row.unit.noLine || row.gone ? [] : ['inst', 'ae', 'cp'].filter(key => row.values[key] === null));
+  const missingOf = row => (!row.offs.length && (row.unit.bare || row.unit.noLine || row.gone) ? [] : ['inst', 'ae', 'cp'].filter(key => row.values[key] === null));
   // Pourquoi une ligne sans rien à faire n'a rien : un silence se dit aussi (infobulle de la coche).
   function quietOf(row, ctx) {
     const unit = row.unit;
@@ -215,7 +229,7 @@
   // Les montants des exercices choisis : l'attribué de ces années (UB Invest), l'engagé et le payé de l'Import BO. Le reste (installé, taux, anomalies) reste sur tous les exercices.
   function yearValues(row, years, ctx) {
     const pick = (map, field) => years.reduce((total, year) => total + num(field ? (map[year] || {})[field] : map[year]), 0), unit = row.unit;
-    const spent = ctx.boYears && !unit.bare && !unit.noLine && (row.known || Object.keys(row.byYear).length > 0); // sans aucune ligne de l'Import BO ni consommé reçu : inconnu, pas 0
+    const spent = ctx.boYears && !unit.bare && (!unit.noLine || row.offs.length > 0) && (row.known || Object.keys(row.byYear).length > 0); // sans aucune ligne de l'Import BO ni consommé reçu : inconnu, pas 0
     return { g: unit.attP === null ? null : pick(unit.yearsP), att: row.values.att === null ? null : pick(row.yearsO), inst: row.values.inst, ae: spent ? pick(row.byYear, 'ae') : null, cp: spent ? pick(row.byYear, 'cp') : null };
   }
   const totalOf = (rows, key) => { const got = rows.filter(row => row.shown[key] !== null); return got.length ? sum(got, row => row.shown[key]) : null; };
@@ -237,11 +251,12 @@
     ctx.waiting = waitingOpes(ctx);
     // Une OPE sans projet dans Grist se reconnaît au nom qu'UB Invest lui donne.
     ctx.nameInUb = unit => { const line = ctx.lines.find(item => unit.keys.includes(L.opeKey(item.N_OPE)) && text(item.Projet)); return line ? text(line.Projet) : ''; };
-    const bareOf = new Map(), holds = unit => !unit.bare && unit.cases.includes('sans-ope') && !(unit.elsewhere && unit.elsewhere.length) && unit.projects.length === 1;
-    ctx.model.units.filter(holds).forEach(unit => { const id = unit.projects[0].id; if (!bareOf.has(id)) bareOf.set(id, { unit, list: ctx.model.units.filter(item => item.bare && item.holder && item.holder.id === id) }); });
+    // `bareOf` : ce qu'UB Invest attribue au nom d'un projet sans OPE dans Grist (financements sans N° OPE, OPE pas encore importées) se dit sur sa ligne.
+    const bareOf = new Map(), holds = unit => !unit.bare && !unit.offGrist && unit.cases.includes('sans-ope') && !(unit.elsewhere && unit.elsewhere.length) && unit.projects.length === 1;
+    ctx.model.units.filter(holds).forEach(unit => { const id = unit.projects[0].id; if (!bareOf.has(id)) bareOf.set(id, { unit, list: ctx.model.units.filter(item => (item.bare || item.offGrist) && item.holder && item.holder.id === id) }); });
     const placed = new Set(Array.from(bareOf.values()).flatMap(item => item.list));
     ctx.neg = S.neg; ctx.boYears = S.years.some(year => Array.from(ctx.bo.values()).some(item => item[year]));   // l'Import BO a-t-il quelque chose pour les exercices choisis ?
-    const every = ctx.model.units.filter(unit => !placed.has(unit)).map(unit => { const own = holds(unit) && bareOf.get(unit.projects[0].id); return rowOf(unit, ctx, own && own.unit === unit ? own.list : []); });
+    const every = ctx.model.units.filter(unit => !placed.has(unit)).map(unit => { const own = holds(unit) && bareOf.get(unit.projects[0].id), list = own && own.unit === unit ? own.list : []; return rowOf(unit, ctx, list.filter(item => item.bare), list.filter(item => item.offGrist)); });
     const years = S.years, wants = (list, values) => !list.length || values.some(value => list.includes(value));
     every.forEach(row => { row.shown = years.length ? yearValues(row, years, ctx) : row.values; });
     const scoped = every.filter(row => wants(S.prog, [row.programme]) && wants(S.statut, row.statuts.length ? row.statuts : [NO_STATUS]) && wants(S.type, row.types.length ? row.types : [row.type || NO_TYPE]) && match(row, S.q));
@@ -254,7 +269,7 @@
       choices: { prog: present(every.map(row => row.programme), []).sort(rankOf), statut: present(every.flatMap(row => row.statuts), []), type: present(every.map(row => row.type).filter(Boolean), TYPES) }
     };
   }
-  const LAST = [NO_AXE, C.NO_PROGRAMME, C.NO_PROJECT, C.NO_OPE];
+  const LAST = [NO_AXE, C.NO_PROGRAMME, C.NO_PROJECT, C.NOT_IN_GRIST, C.NO_OPE];
   const rankOf = (a, b) => LAST.indexOf(a) - LAST.indexOf(b) || a.localeCompare(b, 'fr');
   // Un groupe par programme (ou par axe) ; dedans, l'ordre alphabétique : les lignes d'un même projet (prolongation, réattribution) se suivent.
   function groupsOf(rows, by, years) {
@@ -276,10 +291,10 @@
   }
   // Les financements d'UB Invest de cette ligne, tels que le dernier envoi les porte : ses décisions, sinon ses lignes.
   function fundsOf(row, ctx) {
-    const unit = row.unit, decisions = unit.keys.flatMap(key => ctx.decisions.get(key) || []);
+    const keys = row.keys, decisions = keys.flatMap(key => ctx.decisions.get(key) || []);
     if (decisions.length) return decisions.map(item => ({ label: item.number ? `Décision ${item.number}` : 'Décision sans numéro', date: item.date, who: item.financeurs.join(', '), amount: item.att }));
     if (row.bares.length) return row.bares.map(item => ({ label: item.name || 'Financement', date: '', who: item.financeur, amount: item.attO }));
-    return ctx.lines.filter(line => unit.keys.includes(L.opeKey(line.N_OPE))).map(line => ({ label: text(line.Projet) || 'Financement', date: '', who: text(line.Financeur), amount: num(line.Montant_attribue) }));
+    return ctx.lines.filter(line => keys.includes(L.opeKey(line.N_OPE))).map(line => ({ label: text(line.Projet) || 'Financement', date: '', who: text(line.Financeur), amount: num(line.Montant_attribue) }));
   }
   // Le message à copier : ce qui est constaté, puis ce qu'on demande. Rien n'est envoyé.
   // `ask` : la demande choisie quand plusieurs personnes peuvent répondre (`issue.asks`), sinon celle du constat.

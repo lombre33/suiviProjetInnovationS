@@ -146,7 +146,7 @@
   // Les cellules qui suivent le nom, pour un total (première ligne, programme) : mêmes colonnes qu'une OPE.
   // R3 (Antoine, 14/12/2026 : « oui ils ont bien été attribués ») : les financements d'UB Invest sans N° OPE sont dans le déclaré. Le total le dit sous le montant (« dont X sans N° OPE ») : l'écart au budget des fiches
   // et l'arithmétique de l'installé ne les comptent pas (sans OPE : ni budget de fiche, ni installé, ni engagé), et chacun se retrouve dans le groupe « Sans N° OPE » du tableau.
-  const bareTerm = t => `${t.sharedN ? ` + ${eur(t.attShared)} sur ${t.sharedN} OPE à plusieurs financeurs (installé non comparé)` : ''}${t.bareN ? ` + ${eur(t.attBare)} sur ${plural(t.bareN, 'financement', 'financements')} sans N° OPE (pas d'OPE : ni installé, ni engagé)` : ''}`;
+  const bareTerm = t => `${t.bareN ? ` + ${eur(t.attBare)} sur ${plural(t.bareN, 'financement', 'financements')} sans N° OPE (pas d'OPE : ni installé, ni engagé)` : ''}`;
   function totalCells(t) {
     const onlyBare = t.units === 0 && t.bareN > 0; // le groupe « Sans N° OPE » : des montants déclarés, rien d'autre à comparer
     const onlyOff = t.offN > 0 && t.offN === t.units && !t.bareN; // le groupe « Pas encore dans Grist » : aucune fiche projet à comparer
@@ -302,17 +302,16 @@
   }
   // --- Les OPE du dernier envoi pas encore dans Grist (Antoine, 23/12/2026 : le total doit être celui d'UB Invest) : comptées, listées, sans fiche projet à comparer. Le geste est l'import. ---
   const offWhy = unit => `${unit.codes[0]} : ${eur(unit.attO)} attribués par UB Invest (dernier envoi), et aucune ligne OPE à ce numéro dans Grist. Compté dans le total déclaré.`;
-  const SHARED_WHY = 'OPE à plusieurs financeurs : installé, engagé et payé valent pour toute l\'OPE, ils se lisent après l\'import';
   const importAttrs = unit => `data-cg-mimport="${esc(unit.id)}"`;
   function offRowHtml(unit) {
-    const open = state.open.has(unit.id), shared = unit.instState === 'shared', toImport = 'Pas encore dans Grist : ouvre ce dossier dans l\'import';
+    const open = state.open.has(unit.id), toImport = 'Pas encore dans Grist : ouvre ce dossier dans l\'import';
     const who = unit.holder ? projectRef(unit.holder) : (unit.name ? refBtn(unit.name, importAttrs(unit), toImport) : '<span class="cg-none">Projet non précisé</span>');
     const meta = [unit.programme, unit.financeur].filter(Boolean).join(' · ');
-    const money = value => (shared ? `<td class="is-r"><span class="cg-none" title="${esc(SHARED_WHY)}">—</span></td>` : (unit.consoUnread ? `<td class="is-r"><span class="cg-none" title="${esc(consoWhyText(unit))}">pas reçu</span></td>` : `<td class="is-r">${cell(value)}</td>`));
+    const money = value => (unit.consoUnread ? `<td class="is-r"><span class="cg-none" title="${esc(consoWhyText(unit))}">pas reçu</span></td>` : `<td class="is-r">${cell(value)}</td>`);
     return `<tr class="cg-main cg-off" data-cg-row="${esc(unit.id)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><div class="cg-wm"><span class="cg-pn">${who}</span><span class="cg-code">${refBtn(unit.codes[0], importAttrs(unit), toImport)}</span>`
       + `${meta ? `<span class="cg-att" title="Programme et financeur, tels qu'UB Invest les donne">${esc(meta)}</span>` : ''}</div></div></td>`
-      + `<td class="is-r">${cell(null)}</td><td class="cg-lk">${diffPill('à importer', offWhy(unit))}</td><td class="is-r">${cell(unit.attO)}</td><td class="cg-lk">${linkInstall(unit)}</td><td class="is-r">${shared ? `<span class="cg-none" title="${esc(SHARED_WHY)}">—</span>` : instCell(unit)}</td>`
-      + `${money(unit.ae)}<td class="cg-lk">${shared ? DASH : linkPaid(unit)}</td>${money(unit.cp)}<td class="cg-rate">${rateHtml(unit.ae, unit.cp, unit.attO, unit.hasConso)}</td></tr>`
+      + `<td class="is-r">${cell(null)}</td><td class="cg-lk">${diffPill('à importer', offWhy(unit))}</td><td class="is-r">${cell(unit.attO)}</td><td class="cg-lk">${linkInstall(unit)}</td><td class="is-r">${instCell(unit)}</td>`
+      + `${money(unit.ae)}<td class="cg-lk">${linkPaid(unit)}</td>${money(unit.cp)}<td class="cg-rate">${rateHtml(unit.ae, unit.cp, unit.attO, unit.hasConso)}</td></tr>`
       + `<tr class="cg-det" data-cg-detail="${esc(unit.id)}"${open ? '' : ' hidden'}><td colspan="10">${open ? offDetailHtml(unit) : ''}</td></tr>`;
   }
   function offDetailHtml(unit) {

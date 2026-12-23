@@ -6,9 +6,9 @@
  * Avant : le tableau partait des lignes OPE de Grist et des fiches projet ; une OPE présente dans l'envoi mais pas encore importée n'était ni comptée ni listée, sans un mot.
  *
  * Règles (générales, avec des montants inventés) :
- *   1. le déclaré UB Invest = la somme des lignes du dernier envoi (financeurs retenus par le filtre), que l'OPE soit ou non dans Grist, avec les financements sans N° OPE ;
+ *   1. le déclaré UB Invest = la somme des lignes du dernier envoi (les OPE des financeurs retenus par le filtre, entières), que l'OPE soit ou non dans Grist, avec les financements sans N° OPE ;
  *   2. une OPE pas encore dans Grist est listée une fois, dans « Pas encore dans Grist », sans anomalie ni budget de fiche ; une OPE de Grist n'est jamais redite ;
- *   3. installé, engagé et payé se lisent par N° OPE ; ils valent pour toute l'OPE : un filtre qui écarte un financeur ne les compare pas ;
+ *   3. une OPE cofinancée compte entière, comme une ligne OPE importée : l'importer ne change pas le total ; installé, engagé et payé se lisent par N° OPE ;
  *   4. rien n'est écrit dans Grist.
  */
 (function () {
@@ -43,13 +43,22 @@
   const offUnit = (result, code) => offOf(result).find(unit => unit.codes[0] === code);
 
   describe('Contrôle de gestion — les OPE du dernier envoi pas encore dans Grist sont comptées et listées (Antoine, 23/12)', function () {
-    it('règle générale : le déclaré UB Invest = la somme des lignes du dernier envoi du financeur choisi, OPE dans Grist ou non, avec les financements sans N° OPE', function () {
+    it('règle générale : le déclaré UB Invest = la somme des lignes du dernier envoi des OPE du financeur choisi, dans Grist ou non, avec les financements sans N° OPE', function () {
       const noOpe = [{ id: 90, Projet: 'GAMMA', Financeur: 'InnovationS', Montant_attribue: 4000 }];
       const total = rows => rows.reduce((sum, row) => sum + row.Montant_attribue, 0);
-      const inn = ROWS().filter(row => row.Financeur === 'InnovationS');
+      const inn = ROWS().filter(row => row.N_OPE !== 'OPE-2026-0005');
       assertEqual(compute(ROWS(), { noOpe, bailleur: BOTH }).totals.attO, total(ROWS()) + 4000, '« Les deux » : toutes les lignes de l\'envoi');
-      assertEqual(compute(ROWS(), { noOpe }).totals.attO, total(inn) + 4000, 'InnovationS : ses seules lignes, comme le filtre d\'UB Invest');
+      assertEqual(compute(ROWS(), { noOpe }).totals.attO, total(inn) + 4000, 'InnovationS : ses OPE, entières');
       assertEqual(compute(ROWS(), { noOpe }).bar.shown, total(inn) + 4000);
+    });
+
+    it('importer une OPE ne change pas le total déclaré : une OPE pas encore dans Grist compte comme la ligne OPE qu\'elle deviendra, sous chaque filtre Financeur', function () {
+      const imported = LIGNES().concat([ligne(3, 'OPE-2026-0003', 30000), ligne(4, 'OPE-2026-0004', 26000), ligne(5, 'OPE-2026-0005', 9000, { Bailleur: ['L'] })]);
+      [BOTH, { innovations: true, idex: false }, { innovations: false, idex: true }].forEach(bailleur => {
+        const before = compute(ROWS(), { bailleur }), after = compute(ROWS(), { bailleur, lignes: imported });
+        assertEqual(after.totals.attO, before.totals.attO, JSON.stringify(bailleur));
+        assertEqual(after.totals.offN, 0);
+      });
     });
 
     it('une OPE pas encore dans Grist est listée une fois, dans « Pas encore dans Grist » (après les programmes, avant « Sans N° OPE »), sans anomalie ; une OPE de Grist n\'est jamais redite', function () {
@@ -57,7 +66,7 @@
       assertDeepEqual(offOf(result).map(unit => unit.codes[0]), ['OPE-2026-0003', 'OPE-2026-0004']);
       const groups = G().groupByProgramme(result.units);
       assertDeepEqual(groups.map(group => group.name), ['FARE', G().NOT_IN_GRIST, G().NO_OPE]);
-      assertEqual(groups[1].totals.attO, 50000);
+      assertEqual(groups[1].totals.attO, 56000);
       offOf(result).forEach(unit => {
         assertDeepEqual(unit.cases, [], 'aucune anomalie : le geste est l\'import');
         assertEqual(unit.attP, null, 'pas de fiche projet'); assertEqual(unit.attG, null, 'rien côté Grist');
@@ -82,15 +91,12 @@
       assertEqual(all.totals.instUnread, base.totals.instUnread);
     });
 
-    it('installé, engagé, payé : lus par N° OPE ; une OPE à deux financeurs dont le filtre en écarte un n\'est pas comparée (ni écart, ni « pas reçu »), affichée pour les deux elle l\'est', function () {
-      const inn = compute(ROWS()), three = offUnit(inn, 'OPE-2026-0003'), shared = offUnit(inn, 'OPE-2026-0004');
+    it('installé, engagé, payé : lus par N° OPE ; une OPE cofinancée compte entière, à côté de son installé qui vaut pour toute l\'OPE', function () {
+      const inn = compute(ROWS()), three = offUnit(inn, 'OPE-2026-0003'), cofunded = offUnit(inn, 'OPE-2026-0004');
       assertEqual(three.inst, 30000); assertEqual(three.ae, 12000); assertEqual(three.cp, 7000); assertTrue(three.hasConso);
-      assertEqual(shared.attO, 20000, 'sa part InnovationS');
-      assertEqual(shared.instState, 'shared'); assertEqual(shared.inst, null); assertEqual(shared.ae, 0); assertFalse(shared.consoUnread);
-      assertEqual(inn.totals.instUnread, 0, 'jamais compté comme « pas reçu »'); assertEqual(inn.totals.attShared, 20000);
-      assertEqual(inn.totals.instBase + inn.totals.attUnread + inn.totals.attShared + inn.totals.attBare, inn.totals.attO, 'le total se refait à la main');
-      const both = offUnit(compute(ROWS(), { bailleur: BOTH }), 'OPE-2026-0004');
-      assertEqual(both.attO, 26000); assertEqual(both.inst, 26000);
+      assertEqual(cofunded.attO, 26000, 'tous ses financeurs'); assertEqual(cofunded.inst, 26000);
+      assertDeepEqual(cofunded.financeurs.map(item => [item.name, item.att]), [['InnovationS', 20000], ['MESRI', 6000]], 'le détail dit qui finance quoi');
+      assertEqual(inn.totals.instBase + inn.totals.attUnread + inn.totals.attBare, inn.totals.attO, 'le total se refait à la main');
       const noInstalled = offUnit(compute(ROWS().map(row => (row.N_OPE === 'OPE-2026-0003' ? Object.assign({}, row, { Installe: null, Consomme_AE: 0, Consomme_CP: 0, Disponible_AE: 0, Disponible_CP: 0 }) : row))), 'OPE-2026-0003');
       assertEqual(noInstalled.instState, 'unread'); assertTrue(noInstalled.consoUnread, 'rien reçu : « pas reçu », jamais un 0');
     });
@@ -99,7 +105,7 @@
       const inn = compute(ROWS()), idex = compute(ROWS(), { bailleur: { innovations: false, idex: true } });
       assertEqual(offUnit(inn, 'OPE-2026-0005'), undefined);
       assertEqual(inn.outOfScope.count, 1); assertEqual(inn.outOfScope.amount, 9000);
-      assertDeepEqual(offOf(idex).map(unit => [unit.codes[0], unit.attO]), [['OPE-2026-0004', 6000], ['OPE-2026-0005', 9000]]);
+      assertDeepEqual(offOf(idex).map(unit => [unit.codes[0], unit.attO]), [['OPE-2026-0005', 9000]]);
     });
 
     it('montants par année, nom et recherche : l\'année du total les compte ; le projet de Grist de même nom exact est une référence ; on la trouve par son N° OPE ou son nom', function () {
@@ -135,15 +141,15 @@
     const declared = row => Number(K().norm(row.querySelectorAll('td')[3].childNodes[0].textContent).replace(/[^\d-]/g, ''));
     const openAll = () => K().click(K().byId('cg-root').querySelector('[data-cg-pgall]'));
 
-    it('le total et le groupe « Pas encore dans Grist » les comptent : « dont 38 500 pas dans Grist », aucune pastille de budget ni ✓ sur ce groupe, les groupes recoupent le total', async function () {
+    it('le total et le groupe « Pas encore dans Grist » les comptent : « dont 56 000 pas dans Grist », aucune pastille de budget ni ✓ sur ce groupe, les groupes recoupent le total', async function () {
       await load();
       const total = tbl().querySelector('tr.cg-tot'), off = group('Pas encore dans Grist');
       assertTrue(!!off, 'le groupe existe');
       assertEqual(K().norm(off.querySelector('small').textContent), '2 OPE · à importer');
-      assertEqual(declared(off), 50000);
-      assertEqual(declared(total), 200000, '100 000 + 50 000 + 30 000 + 20 000 : la part InnovationS de l\'envoi');
+      assertEqual(declared(off), 56000);
+      assertEqual(declared(total), 206000, '100 000 + 50 000 + 30 000 + 26 000 : les OPE InnovationS de l\'envoi, entières');
       assertEqual(declared(group('FARE')) + declared(off), declared(total));
-      assertTrue(/dont 50 000 pas dans Grist/.test(K().norm(total.querySelectorAll('td')[3].textContent)), K().norm(total.querySelectorAll('td')[3].textContent));
+      assertTrue(/dont 56 000 pas dans Grist/.test(K().norm(total.querySelectorAll('td')[3].textContent)), K().norm(total.querySelectorAll('td')[3].textContent));
       assertEqual(K().norm(off.querySelectorAll('td')[1].textContent), '—', 'aucune fiche projet');
       assertEqual(K().norm(off.querySelectorAll('td')[2].textContent), '', 'ni écart ni ✓ au budget');
       assertEqual(total.querySelectorAll('td')[2].querySelector('.cg-df'), null, 'aucun écart au budget des fiches à cause d\'elles');
@@ -183,6 +189,61 @@
         assertEqual(row.querySelector('.cg-code .cg-ref').disabled, false);
       } finally { window.ImportHistoriquePage.openOnDossier = real; }
       K().unloadPage();
+    });
+  });
+
+  describe('Finance V2 — les OPE du dernier envoi pas encore dans Grist : sur la ligne de leur projet, ou sur la leur (Antoine, 23/12)', function () {
+    const F = () => window.FinanceV2Logic;
+    const PROG = () => [{ id: 1, Programme: 'FARE', Axe_InnovationS: 'Axe 1' }];
+    const ids = rows => rows.map((row, i) => Object.assign({ id: i + 1 }, row));
+    const build = (rows, extra, settings) => {
+      const raw = Object.assign({ projets: PROJETS(), programmes: PROG(), lignes: LIGNES(), depenses: [], grands: GRANDS, refNames: {}, exportRaw: ids(rows), noOpeRaw: [] }, extra);
+      return F().build(raw, Object.assign({ fin: 'inn', neg: false }, settings), { now: 2026, today: '2026-12-23' });
+    };
+    const rowOf = (model, code) => model.every.find(row => row.codes.includes(code));
+    const theta = () => projet(7, 'THETA', 30000, { Ligne_OPE: null, Noms_UB_Invest: 'Projet de OPE-2026-0003' });
+
+    it('le total de Finance V2 est celui du Contrôle, sous chaque filtre Financeur', function () {
+      [['inn', { innovations: true, idex: false }], ['both', BOTH], ['idex', { innovations: false, idex: true }]].forEach(([fin, bailleur]) => {
+        assertEqual(build(ROWS(), {}, { fin }).totals.all.attO, compute(ROWS(), { bailleur }).totals.attO, fin);
+      });
+    });
+
+    it('un projet sans OPE dont UB Invest porte l\'OPE : une seule ligne, avec la fiche, l\'attribué, l\'installé et les codes, et « OPE à importer »', function () {
+      const model = build(ROWS(), { projets: PROJETS().concat([theta()]) }), row = rowOf(model, 'OPE-2026-0003');
+      assertEqual(model.every.filter(item => item.name === 'THETA').length, 1, 'le projet n\'est dit qu\'une fois');
+      assertEqual(row.name, 'THETA'); assertEqual(row.values.g, 30000); assertEqual(row.values.att, 30000); assertEqual(row.values.inst, 30000);
+      assertEqual(row.values.ae, 12000); assertEqual(row.values.cp, 7000); assertTrue(row.known);
+      assertEqual(row.issue.key, 'attend'); assertEqual(row.issue.who, 'moi'); assertDeepEqual(row.off, ['att']);
+      assertEqual(row.programme, 'FARE'); assertEqual(model.every.filter(item => item.codes.includes('OPE-2026-0003')).length, 1);
+      assertDeepEqual(F().fundsOf(row, model.ctx).map(item => item.amount), [30000]);
+      assertTrue(row.search.includes('ope-2026-0003') && row.search.includes('theta'));
+    });
+
+    it('une OPE sans projet reconnu fait sa ligne, dans son programme (ou « Pas encore dans Grist ») ; une colonne qui diffère reste orange', function () {
+      const rows = ROWS().concat([sent('OPE-2026-0007', 5000, { Programme: 'INCONNU', Installe: 4000, Consomme_AE: 6000, Consomme_CP: 6500 })]);
+      const model = build(rows), four = rowOf(model, 'OPE-2026-0004'), seven = rowOf(model, 'OPE-2026-0007');
+      assertEqual(four.programme, 'FARE'); assertEqual(four.name, 'Projet de OPE-2026-0004'); assertEqual(four.values.att, 26000); assertEqual(four.values.g, null);
+      assertDeepEqual(four.off, ['att']);
+      assertEqual(seven.programme, G().NOT_IN_GRIST); assertEqual(seven.issue.key, 'attend');
+      assertDeepEqual(seven.also.map(issue => issue.key), ['install', 'ae', 'cp']); assertDeepEqual(seven.off, ['att', 'inst', 'ae', 'cp']);
+      assertEqual(model.groups[model.groups.length - 1].name, G().NOT_IN_GRIST, 'les groupes sans programme en dernier');
+    });
+
+    it('page : la ligne dit « OPE à importer » et « Dans l\'import » mène à son dossier, même sans projet dans Grist', async function () {
+      const K = window.__fvKit, data = K.tables((add, spent) => { add('BETA', Object.assign({ att: 1000 }, spent)); add('NOUVELLE', { att: 7000, projet: false, ligne: null }); });
+      await K.on(data, async () => {
+        const row = K.rowOf('NOUVELLE');
+        const line = K.root().querySelector(`[data-fv-row="${CSS.escape(row.id)}"]`);
+        assertTrue(!!line, 'la ligne est là');
+        assertIncludes(K.norm(line.textContent), 'OPE à importer');
+        const button = line.querySelector('[data-fv-import]');
+        assertTrue(!!button && K.norm(button.textContent) === 'Dans l\'import');
+        K.click(button);
+        await waitFor(() => K.root().querySelector('.fv-li.is-focus'), 'son dossier, marqué', 8000);
+        assertEqual(K.norm(K.root().querySelector('.fv-li.is-focus .fv-who b').textContent), 'NOUVELLE');
+        assertEqual(K.dataWrites().length, 0, 'rien n\'est écrit');
+      });
     });
   });
 })();
