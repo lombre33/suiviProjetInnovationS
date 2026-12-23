@@ -256,6 +256,78 @@
     });
   });
 
+  // Antoine, 23/12/2026, sur ses données : « là il dit ok deuxième colonne alors que pas les mêmes montants ? » (✓ sous « Installé », total différent d'« Attribué »).
+  describe('Finance V2 : une coche veut dire « les mêmes montants », sinon l\'écart et ses causes sont dits (Antoine, 23/12/2026)', function () {
+    const SITUATIONS = {
+      conforme: (add, spent) => add('CONFORME', Object.assign({ att: 1000 }, spent)),
+      double: (add, spent) => add('DOUBLE', Object.assign({ att: 3000, fiche: 2000, inst: 2500 }, spent)),        // la fiche ET l'installé diffèrent : la première chose à faire est à la fiche
+      sansNumero: add => add('SANSNUMERO', { att: 6000, ligne: null, bare: true }),
+      pasRecu: add => add('PASRECU', { att: 1100, inst: null, e: { Consomme_AE: null, Consomme_CP: null } }),
+      installe: (add, spent) => add('INSTALLE', Object.assign({ att: 5000, inst: 5400.25 }, spent)),
+      absente: add => add('ABSENTE', { att: 4000, sent: false }),
+      sansOpe: add => add('SANSOPE', { att: 0, fiche: 5000, ligne: null, sent: false }),
+      suite: (add, spent) => add('SUITE', Object.assign({ att: 1200, p: { Type_projet: 'Prolongation' } }, spent)),
+      cloture: add => add('CLOTURE', { att: 8000, ae: 1000, cp: 1000, bo: { 2025: [1000, 1000] }, p: { Statut_operationnel_projet: 'Clôturé' } })
+    };
+    const only = names => tables((add, spent) => names.forEach(name => SITUATIONS[name](add, spent)));
+    const head = at => root().querySelector('thead .fv-chain').children[at], tick = el => /✓/.test(el.textContent), pill = at => head(at).querySelector('[data-fv-pop]');
+    const same = (a, b) => a !== null && b !== null && Math.abs(a - b) <= 0.5;
+
+    it('dans tout mélange de situations : ✓ sous une colonne = chaque ligne et le total ont le montant du maillon d\'avant ; jamais sous Engagé ni Payé ; sans ✓, l\'écart est dit', async function () {
+      const keys = Object.keys(SITUATIONS), sets = [[]].concat(keys.slice(1).map(key => [key]), [keys.slice(1)]).map(list => ['conforme'].concat(list));
+      let ticks = 0;
+      for (const names of sets) {
+        await on(only(names), async () => {
+          V().state.settings.bo = true; V().render(); unfold();
+          const label = names.join(' + '), m = model();
+          [['att', 2, 'g'], ['inst', 3, 'att']].forEach(([key, at, from]) => {
+            const equal = m.rows.every(row => (row.values[from] === null && row.values[key] === null) || same(row.values[from], row.values[key])) && same(m.totals.shown[from], m.totals.shown[key]);
+            if (tick(head(at))) { ticks += 1; assertTrue(equal, `${label} : ✓ sous « ${key} » avec ${m.totals.shown[from]} puis ${m.totals.shown[key]}`); }
+            else assertTrue(!!head(at).querySelector('.fv-flag'), `${label} : ni ✓ ni écart sous « ${key} »`);
+          });
+          [4, 5].forEach(at => assertFalse(tick(head(at)), `${label} : ✓ sous la colonne ${at}`));
+          m.rows.forEach(row => { if (tick(trOf(row.name).querySelector('.fv-do'))) assertTrue(same(row.values.g, row.values.att) && same(row.values.att, row.values.inst), `${label} : ✓ sur ${row.name}`); });
+          root().querySelectorAll('.fv-g').forEach((tr, i) => { if (tick(tr.lastElementChild)) assertTrue(same(m.groups[i].totals.shown.att, m.groups[i].totals.shown.inst) && m.groups[i].rows.every(row => !row.issue && !row.missing.length), `${label} : ✓ sur le programme ${m.groups[i].name}`); });
+          if (tick(root().querySelector('thead .fv-chain').lastElementChild)) assertTrue(m.rows.every(row => !row.issue && !row.missing.length), `${label} : ✓ sous « À faire »`);
+        });
+      }
+      assertTrue(ticks >= 2, `le balayage montre bien des coches (${ticks})`);
+    });
+
+    it('« Installé » : l\'écart avec l\'attribué s\'ouvre sur ses causes, leur somme est l\'écart au centime, chaque cause montre ses lignes', async function () {
+      await on(only(Object.keys(SITUATIONS)), async () => {
+        const m = model(), bridge = window.FinanceV2Logic.bridge(m.rows, 'inst'), cents = value => Math.round(value * 100) / 100, amount = text => Number(norm(text).replace(/[\s\u202f\u00a0]/g, '').replace('−', '-').replace(',', '.'));
+        assertEqual(bridge.delta, cents(m.totals.shown.inst - m.totals.shown.att)); assertEqual(cents(bridge.causes.reduce((sum, cause) => sum + cause.delta, 0)), bridge.delta, 'la somme des causes est l\'écart, au centime');
+        assertEqual(amount(pill(3).textContent), Math.round(bridge.delta), 'la pastille dit l\'écart, à l\'euro comme toute la page');
+        assertEqual(pill(3).getAttribute('aria-expanded'), 'false'); click(pill(3));
+        const pop = () => root().querySelector('.fv-pop'), lines = Array.from(pop().querySelectorAll('tr')).map(tr => Array.from(tr.children).map(td => norm(td.textContent)));
+        assertDeepEqual(lines.map(line => line[0]), ['Attribué, UB Invest', 'Attribué sans N° OPE', 'Installé pas reçu', 'Installé ≠ attribué', 'Installé, UB Invest']);
+        assertDeepEqual(lines.map(line => amount(line[2])), [m.totals.shown.att, -6000, -1100, -100, m.totals.shown.inst].map(Math.round));
+        // Échap et un clic ailleurs ferment, sans rien filtrer.
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); assertTrue(pop().hidden, 'Échap ferme');
+        click(pill(3)); assertFalse(pop().hidden); click(document.body); assertTrue(pop().hidden, 'un clic ailleurs ferme');
+        for (const [step, names] of [['inst:bare', ['SANSNUMERO']], ['inst:unread', ['PASRECU']], ['inst:off', ['DOUBLE', 'INSTALLE']]]) {
+          click(pill(3)); click(root().querySelector(`.fv-pop [data-fv-step="${step}"]`));
+          assertTrue(pop().hidden, 'la bulle se ferme');
+          assertDeepEqual(Array.from(root().querySelectorAll('.fv-r')).map(tr => model().rows.find(row => row.id === tr.dataset.fvRow).name).sort(), names, step);
+          assertIncludes(norm(root().querySelector('.fv-act').textContent), `${names.length} ligne${names.length > 1 ? 's' : ''} sur ${m.rows.length}`);
+          V().state.step = ''; V().render();
+        }
+      });
+    });
+
+    it('un projet avec deux montants en cause : les deux cellules sont orange, les deux compteurs le comptent, « +1 » le dit et la ligne ouverte donne les deux raisons', async function () {
+      await on(only(['conforme', 'double']), async () => {
+        const tr = trOf('DOUBLE'); assertDeepEqual([1, 2, 3].map(at => !!tr.children[at].querySelector('.fv-dif')), [false, true, true]);
+        assertEqual(norm(root().querySelector('[data-fv-step="att"]').textContent), '1 écart'); assertEqual(norm(root().querySelector('[data-fv-step="inst"]').textContent), '1 écart');
+        assertIncludes(norm(doing('DOUBLE').textContent), 'Fiche ≠ attribué +1');
+        click(tr.querySelector('[data-fv-row], [data-fv-open]') || tr);
+        const why = Array.from(root().querySelectorAll('.fv-why')).map(el => norm(el.textContent)).join(' | ');
+        assertIncludes(why, 'La fiche porte'); assertIncludes(why, 'Installé ≠ attribué');
+      });
+    });
+  });
+
   describe('Finance V2 : le compteur d\'une colonne, sa liste et ses cellules orange sont les mêmes lignes (recette du fil expert, 23/12/2026)', function () {
     it('sous chaque maillon : « n écarts » = les cellules orange de la colonne, sans aucun gris ; les retards ont leur compteur gris', async function () {
       await on({}, async () => {
@@ -268,20 +340,19 @@
           assertDeepEqual(Array.from(root().querySelectorAll('.fv-r')).map(tr => tr.dataset.fvRow).sort(), cells, `${step} : la liste`);
           // Tout chiffre suit le filtre (Antoine, 08/12) : les autres compteurs ne parlent plus des lignes cachées.
           assertDeepEqual(Array.from(root().querySelectorAll('thead .fv-flag')).map(el => el.dataset.fvStep), [step, 'all'], `${step} : aucun autre compteur`);
-          assertEqual(/pas reçu/.test(root().querySelector('thead').textContent), Array.from(root().querySelectorAll('.fv-r')).some(tr => /pas reçu/.test(tr.children[3].textContent)), `${step} : « pas reçu » en tête = une cellule « pas reçu » montrée`);
           click(flag());
         });
         assertEqual(orange(1).length, 0, 'la fiche Grist n\'a pas de compteur, donc pas d\'orange');
         const late = root().querySelector('[data-fv-step="late-ae"]');
         assertTrue(late.classList.contains('is-grey') && /retard/.test(late.textContent), norm(late.textContent));
-        root().querySelectorAll('.fv-r').forEach(tr => { const row = model().rows.find(item => item.id === tr.dataset.fvRow); assertEqual(tr.querySelectorAll('.fv-dif').length, row.issue && !row.issue.grey && row.issue.step ? 1 : 0, `${row.name} : une chose à faire, une cellule orange`); });
+        root().querySelectorAll('.fv-r').forEach(tr => { const row = model().rows.find(item => item.id === tr.dataset.fvRow); assertEqual(tr.querySelectorAll('.fv-dif').length, row.off.length, `${row.name} : une cellule orange par montant en cause`); });
       });
     });
 
     it('« pas reçu » s\'écrit dans la cellule d\'une OPE du dernier envoi, « — » dans celle d\'une ligne sans OPE ; jamais de ✓ quand un maillon manque, ni sur la ligne ni sur son programme', async function () {
       await on({}, async () => {
         const cells = name => Array.from(trOf(name).children).map(td => norm(td.textContent));
-        assertDeepEqual(cells('PASRECU').slice(3, 6), ['pas reçu', 'pas reçu', 'pas reçu']); assertEqual(norm(doing('PASRECU').textContent), '—');
+        assertDeepEqual(cells('PASRECU').slice(3, 6), ['pas reçu', 'pas reçu', 'pas reçu']); assertEqual(norm(doing('PASRECU').textContent), 'Installé pas reçu');
         assertDeepEqual(cells('SANSNUMERO').slice(3, 6), ['—', '—', '—']);
         assertDeepEqual(cells('ABSENTE').slice(2, 6), ['—', '—', '—', '—']);
         model().rows.forEach(row => assertEqual(/✓/.test(trOf(row.name).querySelector('.fv-do').textContent), !row.issue && !row.missing.length, row.name));

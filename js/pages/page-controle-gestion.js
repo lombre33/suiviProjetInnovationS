@@ -1434,5 +1434,5 @@
   // Le financeur du sous-header a changé : le tableau (Montants) et la structure se recalculent pour le nouveau financeur.
   const onFinanceurChanged = () => { state.structure = null; if (state.model) refresh(); else render(); };
   const onNegativesChanged = onFinanceurChanged; // même relecture : le modèle se refait avec les lignes lues par le réglage
-  global.ControlGestionPage = { open, load, render, refresh, state, resetState, back, onFinanceurChanged, onNegativesChanged, NOW_KINDS /* les gestes immédiats, les mêmes dans Finance V2 */ };
+  global.ControlGestionPage = { open, load, render, refresh, state, resetState, back, onFinanceurChanged, onNegativesChanged, instWhyText, consoWhyText, NOW_KINDS /* les gestes immédiats, les mêmes dans Finance V2 */ };
 })(window);

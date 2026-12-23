@@ -81,10 +81,28 @@
   function fixHtml(lists) {
     if (!lists.groups.length) return done('Rien à régler', 'Aucun choix n\'attend dans cet envoi.', lists.ready.length ? goTo('ready', `Voir ${plural(lists.ready.length, 'prêt')} à écrire`) : '');
     return lists.groups.map(group => groupHead(group) + cut(group.id, group.items, item => {
-      const row = item.own && api.state.model.scoped.find(one => one.id === item.row), say = `<div class="fv-say" title="${esc(item.say)}">${esc(item.say)}${item.cannot ? `<span class="fv-mu"> Le widget ne peut pas l'écrire : ${esc(item.cannot)}.</span>` : ''}</div>`;
-      const open = item.node && state.row === item.node && item.acts.some(act => act.kind === 'row');
-      return line(item, say, row ? api.doHtml(row) : item.acts.map((act, i) => (open && act.kind === 'row' ? button(`data-fv-do="${i}"`, 'Refermer', '', 'is-quiet') : actButton(act, i, item))).join(''), row || item.group === 'ligne' ? ` data-fv-row="${esc(item.row)}"` : '', group.id === 'later' ? 'is-grey' : '') + (open ? `<div class="fv-host" data-fv-host="${esc(item.node)}"><p class="fv-mu" role="status">Lecture de sa ligne…</p></div>` : '');
+      const row = item.own && api.state.model.scoped.find(one => one.id === item.row), at = row || item.group === 'ligne' ? ` data-fv-row="${esc(item.row)}"` : '';
+      return line(item, `<div class="fv-say" title="${esc(item.say)}">${sayHtml(item)}</div>`, row ? api.doHtml(row) : actsHtml(item), at, group.id === 'later' ? 'is-grey' : '') + hostHtml(item);
     })).join('');
+  }
+  const sayHtml = item => `${esc(item.say)}${item.cannot ? `<span class="fv-mu"> Le widget ne peut pas l'écrire : ${esc(item.cannot)}.</span>` : ''}`;
+  const rowOpen = item => !!item.node && state.row === item.node && item.acts.some(one => one.kind === 'row');
+  const actsHtml = item => item.acts.map((one, i) => (rowOpen(item) && one.kind === 'row' ? button(`data-fv-do="${i}"`, 'Refermer', '', 'is-quiet') : actButton(one, i, item))).join('');
+  const hostHtml = item => (rowOpen(item) ? `<div class="fv-host" data-fv-host="${esc(item.node)}"><p class="fv-mu" role="status">Lecture de sa ligne…</p></div>` : '');
+  // Les mêmes gestes, sous une ligne de l'onglet Structure : on règle où l'on voit l'écart, sans changer d'onglet (fil expert, 23/12/2026). `at` : { node, row, project } ou { programme }.
+  const itemsFor = (lists, at) => (lists ? lists.groups.flatMap(group => group.items) : []).filter(item => (at.programme ? item.group === 'programme' && item.key === `p|${at.programme}`
+    : item.group !== 'programme' && ((!!at.node && item.node === at.node) || (!!at.row && item.row === at.row) || (!!at.project && !!item.names && Number(item.names.id) === at.project))));
+  function inPlaceHtml(lists, at, why) { // why : la phrase de l'écart, dite à la place du constat de l'import quand il n'y a qu'un geste à faire
+    ensureLoaded();
+    if (state.error) return `<div class="fv-why" role="alert"><span>${esc(state.error)}</span>${again()}</div>`;
+    if (!pageReady()) return '<p class="fv-mu" role="status">Lecture de l\'import…</p>';
+    shown = lists;
+    const items = itemsFor(lists, at);
+    if (!items.length) return lists && lists.readyKeys.includes(at.node) ? `<div class="fv-why"><span>Le choix est gardé, il attend sa relecture.</span>${goTo('ready', 'Relire')}</div>` : `<div class="fv-why"><span>Ce choix se fait dans la page Import UB Invest.</span>${button('data-fv-lots', 'Aller à l\'import')}</div>`;
+    return items.map(item => {
+      const row = item.own && api.state.model.scoped.find(one => one.id === item.row);
+      return `<div class="fv-why" data-fv-item="${esc(item.id)}"${item.row ? ` data-fv-row="${esc(item.row)}"` : ''}><span>${items.length === 1 ? sayHtml(Object.assign({}, item, { say: why || item.say })) : sayHtml(item)}</span>${row ? api.actsHtml(row) : actsHtml(item)}</div>${hostHtml(item)}`;
+    }).join('');
   }
   // Une valeur qui change : son nom, ce que Grist porte aujourd'hui, ce qui sera écrit (bleu = modification).
   const changeHtml = change => `<li><span class="fv-mu">${esc(change.field)}</span><span class="fv-was" title="${esc(change.before || 'Vide dans Grist')}">${change.before ? esc(change.before) : '—'}</span><span class="fv-now" title="${esc(change.after)}">${esc(change.after || 'vidé')}</span></li>`;
@@ -119,7 +137,7 @@
     const keep = rows => (global.NegativeAmounts ? global.NegativeAmounts.apply('export', rows || [], settings.neg ? 'inclus' : 'ecartes') : rows || []);
     const inGrist = new Set(ctx.lignes.map(row => L.opeKey(row.N_OPE)).filter(Boolean)), x = I.envoi(ctx.lines.concat(keep(global.DashboardPage.state.noOpeRaw)), settings.fin, one => { const key = L.opeKey(one.N_OPE); return !key || inGrist.has(key); });
     const tr = (label, item, cls) => `<tr${cls ? ` class="${cls}"` : ''}><th scope="row">${esc(label)}</th><td>${item.n}</td><td><span>${esc(eur(item.att))}</span></td></tr>`;
-    return `<div class="fv-envoi"><table class="fv-mini"><thead><tr><th scope="col">Tous exercices et tous programmes</th><th scope="col">Lignes</th><th scope="col">Attribué</th></tr></thead><tbody>${tr('Dans le Dashboard', x.known)}${x.wait.n ? tr('Pas encore dans Grist', x.wait) : ''}${tr(name ? `Total ${name}, à comparer au site UB Invest filtré sur ${name}` : 'Total de l\'envoi, à comparer au site UB Invest', x.total, 'is-tot')}${x.other.n ? tr('Autre financeur, hors filtres', x.other) : ''}</tbody></table><button type="button" class="fv-lk" data-fv-lots title="La page Import UB Invest actuelle garde la liste des envois et des écritures, chacune annulable">Envois et écritures passés</button></div>`;
+    return `<div class="fv-envoi"><table class="fv-mini"><thead><tr><th scope="col">Tous exercices et tous programmes</th><th scope="col">Lignes</th><th scope="col">Attribué</th></tr></thead><tbody>${tr('Dans le Dashboard', x.known)}${x.wait.n ? tr('OPE pas encore dans Grist', x.wait) : ''}${tr(name ? `Total ${name}, à comparer au site UB Invest filtré sur ${name}` : 'Total de l\'envoi, à comparer au site UB Invest', x.total, 'is-tot')}${x.other.n ? tr('Autre financeur, hors filtres', x.other) : ''}</tbody></table><button type="button" class="fv-lk" data-fv-lots title="La page Import UB Invest actuelle garde la liste des envois et des écritures, chacune annulable">Envois et écritures passés</button></div>`;
   }
   function readingOf() { const P = global.DashboardPage.state; return L.exportReading(P.importRows, P.importLots); }
   const when = seconds => { if (!seconds) return 'date inconnue'; const d = new Date(seconds * 1000); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} à ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -161,7 +179,7 @@
   const nodeOf = item => (shown ? shown.nodes.find(node => node.key === item.node) : null);
   const stateNow = key => statesOf().get(key);
   const page = method => { const found = IH(); if (!found || typeof found[method] !== 'function') throw new Error('l\'import n\'est pas disponible ici'); return found; };
-  const relire = { label: 'Relire', run: () => { state.list = 'ready'; state.read = ''; api.render(); } };
+  const relire = { label: 'Relire', run: () => { state.list = 'ready'; state.read = ''; api.setTab('import'); } };
   // Un choix qui passe par le brouillon de l'import : il ne s'écrit qu'après relecture. La réponse dit où il attend.
   async function choose(node, label, change, name) {
     if (!(await page('applyChoices').applyChoices(label, change))) return { ok: false, message: 'ce choix n\'a pas pu être gardé.' };
@@ -270,7 +288,7 @@
   const actions = {
     'data-fv-source-tab': el => { state.source = el.dataset.fvSourceTab; state.row = ''; api.render(); },
     'data-fv-list-tab': el => { state.list = el.dataset.fvListTab; state.row = ''; state.focus = []; api.render(); },
-    'data-fv-golist': el => { state.list = el.dataset.fvGolist; api.render(); },
+    'data-fv-golist': el => { state.source = 'ub'; state.list = el.dataset.fvGolist; api.setTab('import'); },
     'data-fv-read': () => { state.reading = !state.reading; api.render(); },
     'data-fv-more': el => { state.more[el.dataset.fvMore] = true; api.render(); },
     'data-fv-wide': el => { state.wide.add(el.dataset.fvWide); api.render(); },
@@ -289,5 +307,5 @@
   function reveal() { if (!state.focus.length) return; const el = document.querySelector('#fv-root .fv-li.is-focus'); if (el) { el.scrollIntoView({ block: 'center' }); const first = el.querySelector('button'); if (first) first.focus({ preventScroll: true }); if (pageReady()) setTimeout(() => { state.focus = []; const now = document.querySelector('#fv-root .fv-li.is-focus'); if (now) now.classList.remove('is-focus'); }, 2500); } }
   function resetState() { release(); Object.assign(state, fresh()); compared = null; planned = null; loading = null; shown = null; }
 
-  global.FinanceV2Import = { install: given => { api = given; }, state, html, countOf, release, mount, popHtml, pickList, actions, onChange, focusRow, reveal, resetState, compare, model, shown: () => shown };
+  global.FinanceV2Import = { install: given => { api = given; }, state, html, countOf, release, mount, popHtml, pickList, actions, onChange, focusRow, reveal, resetState, compare, model, itemsFor, inPlaceHtml, shown: () => shown };
 })(window);

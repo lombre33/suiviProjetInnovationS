@@ -98,6 +98,9 @@
         assertEqual(root().querySelectorAll('.fv-li [data-fv-mail]').length, lists().signal.length);
         click(root().querySelector('.fv-li [data-fv-mail]'));
         assertIncludes(document.getElementById('fv-mail').textContent, 'Bonjour');
+        // Un geste qui n'a de sens que dans le Dashboard (déplier la ligne) ou qui ramène ici ne règle rien : « Sans projet parent » montre ses gestes tout de suite.
+        click(tab('list-tab', 'fix')); assertEqual(root().querySelectorAll('.fv-li [data-fv-toggle-row], .fv-li [data-fv-import]').length, 0);
+        const suite = items().find(item => item.name.startsWith('SUITE')); assertTrue(!!itemEl(suite.id).querySelector('[data-pc-attach], [data-pc-create]'), 'SUITE : rattacher ou créer son projet parent, ici');
       });
     });
 
@@ -251,7 +254,7 @@
       await on(async () => {
         click(root().querySelector('[data-fv-read]'));
         const rows = Array.from(root().querySelectorAll('.fv-envoi tbody tr')).map(tr => Array.from(tr.children).map(cell => T().norm(cell.textContent))), n = i => T().number(rows[i][1]), eur = i => T().number(rows[i][2]);
-        assertDeepEqual(rows.map(row => row[0]), ['Dans le Dashboard', 'Pas encore dans Grist', 'Total InnovationS, à comparer au site UB Invest filtré sur InnovationS', 'Autre financeur, hors filtres']);
+        assertDeepEqual(rows.map(row => row[0]), ['Dans le Dashboard', 'OPE pas encore dans Grist', 'Total InnovationS, à comparer au site UB Invest filtré sur InnovationS', 'Autre financeur, hors filtres']);
         assertEqual(n(0) + n(1), n(2)); assertEqual(eur(0) + eur(1), eur(2)); assertEqual(eur(0), T().model().totals.shown.att, 'le même chiffre que l\'en-tête du Dashboard');
         const sent = (await window.grist.docApi.fetchTable('Import_Financements')); assertEqual(n(2) + n(3), sent.id.length); assertEqual(eur(2) + eur(3), sent.Montant_attribue.reduce((a, b) => a + b, 0));
       });
@@ -337,7 +340,7 @@
         assertEqual(byName('NOUVEAU-A').grist, null); assertEqual(byName('ABSENTE').ub, null);
         const programme = tree().groups.find(group => group.gap); assertEqual(programme.gap.label, 'Programme différent');
         click(root().querySelector('[data-fv-sfold]'));
-        rows().forEach(row => { const cell = root().querySelector(`[data-fv-srow="${CSS.escape(row.id)}"] .fv-do`); if (row.gaps.length) assertTrue(!!cell.querySelector('button'), `${row.id} : un écart sans bouton`); else assertTrue(!!cell.querySelector('.is-ok') !== !!row.wait && !cell.querySelector('button'), row.id); });
+        rows().forEach(row => { const cell = root().querySelector(`[data-fv-srow="${CSS.escape(row.id)}"] .fv-do`); if (row.gaps.length) assertTrue(!!cell.querySelector('button'), `${row.id} : un écart sans bouton`); else assertTrue(!!cell.querySelector('.is-ok') !== !!row.wait && !!cell.querySelector('button') === !!(row.wait && row.wait.show), row.id); });
         const n = Number(root().querySelectorAll('.fv-chain .fv-amt')[2].textContent); assertEqual(n, rows().filter(row => row.gaps.length).length + tree().groups.filter(group => group.gap).length);
         click(root().querySelector('[data-fv-sgaps]')); assertEqual(root().querySelectorAll('tr[data-fv-srow]').length + root().querySelectorAll('.fv-g .fv-do button').length, n, '« Montrer » : exactement ces lignes'); assertEqual(root().querySelectorAll('tr[data-fv-srow] .is-ok').length, 0);
         click(root().querySelector('[data-fv-sgaps]')); assertTrue(root().querySelectorAll('tr[data-fv-srow] .is-ok').length > 0, 'et retour');
@@ -358,7 +361,8 @@
     it('programme écrit autrement : c\'est le nom d\'UB Invest qui diffère qui s\'affiche, et « Régler » ouvre ce programme-là', async function () {
       await onStruct(async () => {
         const at = tree().groups.find(group => group.gap); assertEqual(at.ub, 'FARE Aquitaine'); assertEqual(at.grist, 'FARE');
-        click(root().querySelector('.fv-g .fv-do [data-fv-sfix]')); await waitFor(() => root().querySelector('.fv-li.is-focus'), 'sa ligne', 8000); assertIncludes(T().norm(root().querySelector('.fv-li.is-focus .fv-who').textContent), 'FARE Aquitaine');
+        click(root().querySelector('.fv-g .fv-do [data-fv-sfix]')); await waitFor(() => root().querySelector('.fv-g + .fv-d [data-fv-item]'), 'ses gestes', 8000);
+        assertEqual(root().querySelector('.fv-g + .fv-d [data-fv-item]').dataset.fvItem, 'programme:p|FARE Aquitaine'); assertTrue(!!root().querySelector('.fv-g + .fv-d [data-fv-do]'));
       });
     });
 
@@ -370,14 +374,49 @@
       });
     });
 
-    it('« Régler » mène à SA ligne dans l\'onglet Import, « Signaler » prépare le message ; les filtres de la page valent ici', async function () {
+    // Fil expert, 23/12/2026 : on règle où l'on voit l'écart. « Régler » n'envoie plus dans un autre onglet.
+    it('« Régler » ouvre les gestes SOUS la ligne, pour chaque ligne qui en a un ; un seul volet à la fois, « Refermer » le referme, rien n\'est écrit en l\'ouvrant', async function () {
+      await onStruct(async () => {
+        click(root().querySelector('[data-fv-sfold]'));
+        const names = rows().filter(row => lineOfSafe2(row).querySelector('[data-fv-sfix]')).map(row => row.id); assertTrue(names.length >= 5, `${names.length} lignes à régler`);
+        const before = await snap();
+        for (const id of names) {
+          const at = () => root().querySelector(`[data-fv-srow="${CSS.escape(id)}"]`), below = () => at().nextElementSibling;
+          if (!at().querySelector('[data-fv-sfix]')) continue; // une fois l'import lu, un choix déjà gardé n'est plus « à régler » : il se relit
+          click(at().querySelector('[data-fv-sfix]')); await waitFor(() => below().classList.contains('fv-d') && below().querySelector('button'), `${id} : ses gestes`, 8000);
+          assertEqual(root().querySelectorAll('.fv-d').length, 1, 'un seul volet'); assertEqual(tab('tab', 'struct').getAttribute('aria-selected'), 'true', 'on reste dans Structure');
+          assertEqual(T().norm(at().querySelector('[data-fv-sfix]').textContent), 'Refermer');
+        }
+        click(root().querySelector('[data-fv-sfix][aria-expanded="true"]')); assertEqual(root().querySelectorAll('.fv-d').length, 0);
+        assertEqual(await snap(), before, 'ouvrir n\'écrit rien');
+      });
+    });
+    const lineOfSafe2 = row => root().querySelector(`[data-fv-srow="${CSS.escape(row.id)}"]`);
+
+    it('un geste fait sous la ligne écrit dans Grist, se dit, et la ligne a sa coche ; refusé : la raison exacte et « Réessayer », la ligne n\'a pas bougé', async function () {
+      const amount = async () => { const data = await window.grist.docApi.fetchTable('Lignes_OPE'); return data.Montant_attribue[data.N_OPE.indexOf('OPE-2025-0002')]; };
+      const go = async () => { click(root().querySelector('[data-fv-sfold]')); click(lineOf('LIGNE').querySelector('[data-fv-sfix]')); await waitFor(() => lineOf('LIGNE').nextElementSibling.querySelector('[data-fv-do]'), 'le geste', 8000); return lineOf('LIGNE').nextElementSibling.querySelector('[data-fv-do]'); };
+      await onStruct(() => T().withRefresh(async () => {
+        const take = await go(); assertIncludes(T().norm(take.textContent), 'Prendre UB Invest'); assertEqual(await amount(), 60000); click(take); await settled('écrit');
+        assertEqual(await amount(), 99000); assertFalse(toast().classList.contains('is-bad'), toast().textContent);
+        await waitFor(() => lineOf('LIGNE').querySelector('.is-ok'), 'la coche', 8000); assertEqual(root().querySelectorAll('.fv-d').length, 0, 'le volet se referme avec l\'écart'); assertEqual(tab('tab', 'struct').getAttribute('aria-selected'), 'true');
+      }));
+      await onStruct(() => T().withRefresh(async () => {
+        const take = await go();
+        await refused(async () => { click(take); await settled('refusé'); });
+        assertTrue(toast().classList.contains('is-bad')); assertIncludes(toast().textContent, 'Blocked by table update access rules'); assertIncludes(toast().textContent, 'Réessayer');
+        assertEqual(await amount(), 60000); assertFalse(!!lineOf('LIGNE').querySelector('.is-ok')); assertTrue(lineOf('LIGNE').nextElementSibling.classList.contains('fv-d'), 'le geste est toujours là');
+      }));
+    });
+
+    it('pas de coche si le Dashboard a quelque chose sur cette ligne : dit en gris, hors compteur, avec « Voir la ligne » ; « Signaler » prépare le message ; les filtres de la page valent ici', async function () {
       await onStruct(async () => {
         const set = change => { Object.assign(V().state.settings, change); V().render(); };
-        for (const name of ['NOUVEAU-A', 'ACRO', 'LIGNE', 'ATTEND', LONG]) {
-          click(tab('tab', 'struct')); if (!lineOfSafe(name)) click(root().querySelector('[data-fv-sfold]')); click(lineOf(name).querySelector('[data-fv-sfix]'));
-          await waitFor(() => root().querySelector('.fv-li.is-focus'), `${name} : sa ligne`, 8000); assertIncludes(T().norm(root().querySelector('.fv-li.is-focus .fv-who').textContent), name); assertEqual(tab('tab', 'import').getAttribute('aria-selected'), 'true');
-        }
-        click(tab('tab', 'struct')); click(lineOf('ABSENTE').querySelector('[data-fv-mail]')); assertIncludes(document.getElementById('fv-mail').textContent, 'ABSENTE'); document.getElementById('fv-mail').querySelector('[data-cp-cancel]').click();
+        click(root().querySelector('[data-fv-sfold]'));
+        const said = rows().filter(row => row.wait && row.wait.show); assertTrue(said.length > 0, 'le jeu a une fiche ≠ attribué dont la ligne OPE est juste');
+        said.forEach(row => assertTrue(!row.gaps.length && !!lineOfSafe2(row).querySelector('.fv-do .fv-mu') && !!lineOfSafe2(row).querySelector('[data-fv-show]'), row.id));
+        rows().forEach(row => { if (lineOfSafe2(row).querySelector('.is-ok') && row.row) assertTrue(!row.row.issue || row.row.issue.grey, `${row.id} : ✓ ici, « ${row.row.issue && row.row.issue.label} » dans le Dashboard`); });
+        click(lineOf('ABSENTE').querySelector('[data-fv-mail]')); assertIncludes(document.getElementById('fv-mail').textContent, 'ABSENTE'); document.getElementById('fv-mail').querySelector('[data-cp-cancel]').click();
         set({ q: 'nouveau' }); assertDeepEqual(rows().map(row => row.ub.name), ['NOUVEAU-A', 'NOUVEAU-B']); set({ q: '', prog: ['ORPH'] }); assertDeepEqual(rows().map(row => row.ub.name), ['NOUVEAU-B']);
         set({ prog: [], fin: 'idex' }); assertDeepEqual(rows().map(row => row.ub && row.ub.name), ['COFINANCE', 'IDEXPROJET']); set({ q: 'rien de tel', fin: 'inn' }); assertTrue(!!root().querySelector('.fv-empty [data-fv-clear]'));
       });

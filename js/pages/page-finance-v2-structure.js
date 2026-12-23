@@ -5,7 +5,7 @@
  *
  *  - LES MÊMES RAPPROCHEMENTS que la vue Structure du Contrôle de gestion (`StructureCompareLogic.compute`, le dernier envoi seul) ; aucun calcul de montant ici, des sommes de lignes.
  *  - Programme > projet > financements. Une ligne = un projet, son vis-à-vis en face ; ce qui diffère est orange du côté où il se lit, et dit en trois mots à droite.
- *  - LECTURE SEULE : le bouton d'une ligne mène à l'endroit qui règle (l'onglet Import, le message « Signaler », ou la ligne du Dashboard), jamais une deuxième façon d'écrire.
+ *  - « Régler » ouvre sous la ligne les gestes de l'onglet Import, les mêmes (`FinanceV2Import.inPlaceHtml`) : on règle où l'on voit l'écart. Ce fichier n'écrit rien lui-même.
  *  - Une ligne du Dashboard sans vis-à-vis dans l'envoi est là aussi, à gauche seulement : rien n'est tu.
  */
 (function (global) {
@@ -41,9 +41,10 @@
     return out.sort((a, b) => (a.label === 'À confirmer') - (b.label === 'À confirmer')); // le fait précis d'abord (« OPE absente de Grist »), « À confirmer » ensuite
   }
   // Rien à redire, mais rien de prouvé non plus : jamais de coche quand les deux montants ne sont pas les mêmes. Gris (une information), hors du compteur d'écarts.
-  function waitOf(node, g, u) {
+  function waitOf(node, g, u, issue) {
     if (node.opes.some(ope => !ope.code)) return { label: 'Sans N° OPE', why: 'UB Invest attribue ce montant sans N° OPE : la ligne OPE de Grist viendra avec le numéro.' };
-    if (g !== null && u !== null && Math.abs(g - u) <= 0.5) return null;
+    // L'arbre et la ligne OPE sont bons, mais le Dashboard a quelque chose sur cette ligne (fiche ≠ attribué, installé ≠ attribué…) : pas de coche ici non plus.
+    if (g !== null && u !== null && Math.abs(g - u) <= 0.5) return issue && !issue.grey ? { label: issue.label, why: issue.why, show: true } : null;
     if (node.opes.some(ope => ope.mixed)) return { label: 'OPE cofinancée', why: 'La ligne OPE de Grist porte tous les financeurs, cette colonne un seul : les deux montants ne se comparent pas.' };
     if (node.opes.some(ope => ope.sharedN > 1)) return { label: 'OPE partagée', why: 'La ligne OPE de Grist porte plusieurs projets, UB Invest donne la part de celui-ci : les deux montants ne se comparent pas.' };
     return { label: 'Non comparé', why: 'Les deux montants ne portent pas sur les mêmes financements.' };
@@ -69,7 +70,7 @@
       // Sans aucune ligne OPE de ce dossier dans Grist, il n'y a pas de montant à montrer : « — », jamais un 0 qui se lirait « attribué : rien ».
       const att = node.gristAtt || node.extraOpes.length || node.opes.some(ope => ope.grist && ope.state === 'ok') ? node.gristAtt : null, given = node.opes.length ? I.attOf(node, S.neg) : null;
       group.rows.push({
-        id: node.key, node: node.key, row: v2row, gaps, wait: gaps.length ? null : waitOf(node, mate ? att : null, given), funds: fundsOf(node, S.neg), fix: fix.has(node.key) || rows.some(row => fix.has(row.id)) || (!!mate && fix.has(`p#${node.project.id}`)), go: mate && !fix.has(node.key) && fix.has(`p#${node.project.id}`) ? String(node.project.id) : node.key,
+        id: node.key, node: node.key, row: v2row, gaps, wait: gaps.length ? null : waitOf(node, mate ? att : null, given, v2row && v2row.issue), funds: fundsOf(node, S.neg), fix: fix.has(node.key) || rows.some(row => fix.has(row.id)) || (!!mate && fix.has(`p#${node.project.id}`)),
         grist: mate ? { name: (ctx.projects.get(node.project.id) || node.project).label, id: node.project.id, sub: uniq(node.opes.filter(ope => ope.state === 'ok').map(ope => ope.code).concat(node.extraOpes.map(item => item.code))).join(' + ') || 'Sans OPE', att, more: node.family.length - 1 } : null,
         ub: { name: node.name, sub: uniq(node.opes.map(ope => ope.code)).join(' + ') || 'Sans N° OPE', att: given }
       });
@@ -78,7 +79,7 @@
     v2.scoped.filter(row => !covered.has(row)).forEach(row => {
       const issue = row.issue && !row.issue.grey ? row.issue : null, line = !row.unit.noLine && !row.unit.bare;
       groupOf(row.programme).rows.push({
-        id: `g:${row.id}`, node: '', go: '', row, wait: null, fix: fix.has(row.id), funds: [], ub: null,
+        id: `g:${row.id}`, node: '', row, wait: null, fix: fix.has(row.id), funds: [], ub: null,
         gaps: issue ? [{ label: issue.label, at: issue.key === 'sans-parent' ? '' : 'ope', why: issue.why, code: '' }] : [{ label: 'Pas dans l\'envoi', at: 'ope', why: 'Aucun projet du dernier envoi d\'UB Invest ne lui correspond.', code: '' }],
         grist: { name: row.name, id: row.projects[0] ? row.projects[0].id : 0, sub: row.codes.join(' + ') || 'Sans OPE', att: line ? row.unit.attG : null, more: 0 }
       });
@@ -94,28 +95,31 @@
   }
 
   // --- Dessin --------------------------------------------------------------------------------------------------------------------------------------
-  const fresh = () => ({ open: new Set(), rows: new Set(), gaps: false });
+  const fresh = () => ({ open: new Set(), rows: new Set(), fix: '', gaps: false });   // fix : la ligne (ou `p|programme`) dont les gestes sont ouverts, une à la fois
   const state = fresh();
   let sources = {}; // d'où vient chaque montant, dit au survol, les mêmes mots que le Dashboard
-  let api = null, shown = null;
+  let api = null, shown = null, lists = null;
   const CHEV = '<svg class="fv-cv" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const NONE = side => `<span class="fv-mu" title="${side === 'g' ? 'Rien en face dans Grist' : 'Rien en face dans le dernier envoi d\'UB Invest'}">—</span>`;
   const money = (value, bad) => (value === null || value === undefined ? '<span class="fv-mu">—</span>' : (bad ? `<span class="fv-dif">${esc(plain(value))}</span>` : esc(plain(value))));
   const two = (item, bad, sub, extra) => `<span class="fv-nl"><span class="fv-nm${bad ? ' fv-wr' : ''}"${extra || ''} title="${esc(item.name)}">${esc(item.name)}</span>${item.more > 0 ? `<span class="fv-more" title="Prolongations et réattributions rattachées">+${item.more}</span>` : ''}</span><span class="fv-op${sub ? ' fv-wr' : ''}" title="${esc(item.sub)}">${esc(item.sub)}</span>`;
   const isOpen = name => state.gaps || !!api.state.settings.q.trim() || state.open.has(name);
   const gapHtml = ({ gaps, wait }) => (wait ? `<span class="fv-mu" title="${esc(wait.why)}">${esc(wait.label)}</span>` : gaps.length ? `<span class="fv-wr" title="${esc(gaps.map(gap => `${gap.label} : ${gap.why}`).join('\n'))}">${esc(gaps[0].label)}${gaps.length > 1 ? ` +${gaps.length - 1}` : ''}</span>` : '<span class="fv-ok is-ok" title="Le même des deux côtés">✓</span>');
-  // Le bouton mène à l'endroit qui règle.
+  const seeButton = () => api.button('data-fv-show', 'Voir la ligne', 'Ouvre cette OPE dans le Dashboard', 'is-quiet');
+  const fixButton = key => (state.fix === key ? api.button(`data-fv-sfix="${esc(key)}" aria-expanded="true"`, 'Refermer', '', 'is-quiet') : api.button(`data-fv-sfix="${esc(key)}" aria-expanded="false"`, 'Régler', 'Montre ici ce qui peut s\'écrire, d\'un clic'));
+  const fixHtml = (key, at, why) => (state.fix === key ? `<tr class="fv-d"><td colspan="5">${global.FinanceV2Import.inPlaceHtml(lists, at, why)}</td></tr>` : '');
   function goHtml(row) {
-    if (!row.gaps.length) return '';
-    if (row.fix) return api.button(`data-fv-sfix="${esc(row.go)}"`, 'Régler', 'Ouvre cette ligne dans l\'onglet Import, là où le geste s\'écrit');
+    if (!row.gaps.length) return row.wait && row.wait.show ? seeButton() : '';
+    if (row.fix || state.fix === row.id) return fixButton(row.id);
+    if (lists && lists.readyKeys.includes(row.node)) return api.button('data-fv-golist="ready"', 'Relire', 'Le choix est gardé : le relire, puis l\'écrire', 'is-quiet');
     if (row.row && row.row.issue && row.row.issue.who === 'autre') return api.button('data-fv-mail', 'Signaler', 'Prépare un message à copier. Rien n\'est envoyé.', 'is-quiet');
-    return row.row ? api.button('data-fv-show', 'Voir la ligne', 'Ouvre cette OPE dans le Dashboard', 'is-quiet') : api.button(`data-fv-sfix="${esc(row.node)}"`, 'Régler', 'Ouvre l\'onglet Import');
+    return row.row ? seeButton() : api.button('data-fv-lots', 'Aller à l\'import', 'Ouvre la page Import UB Invest', 'is-quiet');
   }
   function rowHtml(row) {
     const open = state.rows.has(row.id), has = at => row.gaps.some(gap => gap.at === at), can = row.funds.length > 0;
     const left = row.grist ? two(row.grist, has('name'), has('ope') || !row.ub, row.grist.id ? ` data-fv-project="${esc(row.grist.id)}"` : '') : NONE('g'), right = row.ub ? two(row.ub, has('name'), has('ope')) : NONE('u');
     return `<tr class="fv-r${open ? ' is-open' : ''}"${row.row ? ` data-fv-row="${esc(row.row.id)}"` : ''} data-fv-srow="${esc(row.id)}"><td>${can ? `<button type="button" class="fv-nb fv-stog" data-fv-stoggle="${esc(row.id)}" aria-expanded="${open}" title="${open ? 'Replier' : 'Voir'} ses financements">${CHEV}<span>${left}</span></button>` : `<span class="fv-nb fv-stog">${left}</span>`}</td>`
-      + `<td title="${esc(sources.ligne)}">${money(row.grist && row.grist.att, has('amount'))}</td><td class="fv-ubs">${right}</td><td title="${esc(sources.att)}">${money(row.ub && row.ub.att, has('amount'))}</td><td><div class="fv-do">${gapHtml(row)}${goHtml(row)}</div></td></tr>${open ? row.funds.map(item => fundHtml(item, row)).join('') : ''}`;
+      + `<td title="${esc(sources.ligne)}">${money(row.grist && row.grist.att, has('amount'))}</td><td class="fv-ubs">${right}</td><td title="${esc(sources.att)}">${money(row.ub && row.ub.att, has('amount'))}</td><td><div class="fv-do">${gapHtml(row)}${goHtml(row)}</div></td></tr>${!row.gaps.length ? '' : fixHtml(row.id, { node: row.node, row: row.row && row.row.id, project: row.grist ? Number(row.grist.id) : 0 }, row.gaps[0].why)}${open ? row.funds.map(item => fundHtml(item, row)).join('') : ''}`;
   }
   function fundHtml(item, row) {
     const own = row.gaps.filter(gap => gap.code && gap.code === item.code), bad = own.some(gap => gap.at === 'ope'), amount = own.some(gap => gap.at === 'amount');
@@ -125,13 +129,14 @@
   function groupHtml(group) {
     const open = isOpen(group.name), name = (label, bad) => `<span class="fv-gn${bad ? ' fv-wr' : ''}">${esc(label)}</span>`, rows = group.rows.filter(row => row.gaps.length).length;
     return `<tr class="fv-g"><td><button type="button" class="fv-tg" data-fv-sgroup="${esc(group.name)}" aria-expanded="${open}">${CHEV}${group.grist ? name(group.grist, !!group.gap) : '<span class="fv-mu">—</span>'}<span class="fv-mu">${group.rows.length}</span></button></td><td title="${esc(sources.ligne)}">${money(group.g)}</td><td class="fv-ubs">${group.ub ? name(group.ub, !!group.gap) : NONE('u')}</td><td title="${esc(sources.att)}">${money(group.u)}</td>`
-      + `<td><div class="fv-do">${group.gap ? `<span class="fv-wr" title="${esc(group.gap.why)}">${esc(group.gap.label)}</span>${api.button(`data-fv-sfix="p|${esc(group.ub)}"`, 'Régler', 'Ouvre ce programme dans l\'onglet Import')}` : (rows ? `<span class="fv-wr">${plural(rows, 'écart')}</span>` : '<span class="fv-ok is-ok">✓</span>')}</div></td></tr>${open ? group.rows.map(rowHtml).join('') : ''}`;
+      + `<td><div class="fv-do">${group.gap ? `<span class="fv-wr" title="${esc(group.gap.why)}">${esc(group.gap.label)}</span>${fixButton(`p|${group.ub}`)}` : (rows ? `<span class="fv-wr">${plural(rows, 'écart')}</span>` : '<span class="fv-ok is-ok">✓</span>')}</div></td></tr>${group.gap ? fixHtml(`p|${group.ub}`, { programme: group.ub }, group.gap.why) : ''}${open ? group.rows.map(rowHtml).join('') : ''}`;
   }
   function html(v2) {
     const compare = global.FinanceV2Import.compare(api.state.settings);
     if (!compare || !compare.ready) return `<div class="fv-empty"><b>Aucun envoi d'UB Invest</b><p>Il n'y a encore rien à mettre en face de Grist.</p>${api.button('data-fv-goimport', 'Aller à l\'import')}</div>`;
     sources = api.sourcesOf(v2.ctx, []); // cette vue compare toujours tous les exercices
-    const lists = global.FinanceV2Import.model(v2), toFix = new Map();
+    lists = global.FinanceV2Import.model(v2);
+    const toFix = new Map();
     (lists ? lists.groups : []).forEach(group => group.items.forEach(item => { if (item.group !== 'programme') { if (item.node) toFix.set(item.node, true); if (item.row) toFix.set(item.row, true); if (item.names) toFix.set(`p#${item.names.id}`, true); } })); // un acronyme à rétablir est rangé par projet, pas par dossier
     const t = shown = tree({ compare, v2, settings: api.state.settings, toFix, onlyGaps: state.gaps });
     if (!t.n) return `<div class="fv-empty"><b>Rien ici</b><p>Aucun projet ne correspond à ces filtres.</p>${api.button('data-fv-clear', 'Effacer les filtres')}</div>`;
@@ -151,9 +156,9 @@
     // Déplier ouvre les programmes : chaque projet dit déjà ses N° OPE des deux côtés ; ses financements s'ouvrent d'un clic sur sa ligne.
     'data-fv-sfold': () => { const every = shown.groups.every(group => state.open.has(group.name)); state.open = new Set(every ? [] : shown.groups.map(group => group.name)); if (every) state.rows.clear(); api.render(); },
     'data-fv-sgaps': () => { state.gaps = !state.gaps; api.render(); },
-    'data-fv-sfix': el => { const node = el.dataset.fvSfix, holder = el.closest('[data-fv-row]'); api.goImport(holder ? api.rowOf(el) : null, node); }
+    'data-fv-sfix': el => { const key = el.dataset.fvSfix; state.fix = state.fix === key ? '' : key; api.render(); }
   };
-  function resetState() { Object.assign(state, fresh()); shown = null; }
+  function resetState() { Object.assign(state, fresh()); shown = null; lists = null; }
 
   global.FinanceV2Structure = { install: given => { api = given; }, state, html, tree, actions, resetState, shown: () => shown };
 })(window);

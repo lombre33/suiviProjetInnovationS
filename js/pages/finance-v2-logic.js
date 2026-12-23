@@ -114,44 +114,47 @@
     };
     row.search = L.fold([row.name, row.titles, projects.map(project => `${project.label} ${project.typeText || ''}`).join(' '), row.codes.join(' '), unit.libelle, unit.search, bares.map(item => item.search || item.name).join(' '), row.programme].join(' '));
     row.missing = missingOf(row);
-    row.issue = issueOf(row, ctx);
+    const issues = issuesOf(row, ctx);
+    row.issue = issues[0] || null; row.also = issues.slice(1);
+    row.off = uniq(issues.filter(issue => !issue.grey && issue.step).map(issue => issue.step));   // les colonnes dont le montant est en cause : TOUTES, pas seulement celle de la première chose à faire
     row.quiet = row.issue ? '' : quietOf(row, ctx);
     return row;
   }
 
-  // --- Ce qui coince : UNE chose par ligne, la plus en amont de la chaîne --------------------------------------------------------------------------------------
+  // --- Ce qui coince, du plus en amont au plus en aval de la chaîne. UNE chose à faire par ligne (la première), mais TOUS les montants en cause sont orange dans leur colonne ----------------------------
+  // Antoine, 23/12/2026 : « là il dit ok deuxième colonne alors que pas les mêmes montants ? » : la coche d'« Installé » ne regardait que la première chose à faire de chaque ligne.
   // who : 'moi' = le widget l'écrit d'un clic ; 'autre' = à faire remonter (message à copier, aucune écriture) ; 'suivi' = un retard (gris). grey : jamais orange.
   // step : la colonne dont le montant est en cause, '' si aucun ne l'est. Sa cellule est orange, et son compteur compte exactement ces cellules (recette du fil expert, 23/12/2026) ; les retards ont le leur, gris.
-  function issueOf(row, ctx) {
-    const unit = row.unit, has = key => unit.cases.includes(key), code = row.codes.join(' et ');
+  function issuesOf(row, ctx) {
+    const unit = row.unit, out = [], has = key => unit.cases.includes(key), code = row.codes.join(' et ');
     // Une attribution négative (recette d'un autre programme) est hors reporting : masquée, elle ne se dit nulle part ; affichée, c'est un projet comme les autres (la fiche se compare), sauf pour ce
     // qui n'a pas de sens sur un montant négatif : « Engagé > attribué » et le taux.
-    if (!ctx.neg && unit.attW < 0) return null;
-    if (row.bares.length) return { key: 'bare', step: 'ae', who: 'suivi', grey: true, label: 'Attribué sans N° OPE', to: 'la DR', ask: 'Peux-tu créer l\'OPE, ou la rattacher au projet, dans UB Invest ?', why: `${eur(row.values.att)} attribués dans UB Invest, sans N° d'OPE : l'OPE n'est pas encore créée, ou pas encore rattachée au projet.${unit.bare ? '' : ' Rapproché du projet par son nom exact.'}` };
+    if (!ctx.neg && unit.attW < 0) return [];
+    if (row.bares.length) return [{ key: 'bare', step: 'ae', who: 'suivi', grey: true, label: 'Attribué sans N° OPE', to: 'la DR', ask: 'Peux-tu créer l\'OPE, ou la rattacher au projet, dans UB Invest ?', why: `${eur(row.values.att)} attribués dans UB Invest, sans N° d'OPE : l'OPE n'est pas encore créée, ou pas encore rattachée au projet.${unit.bare ? '' : ' Rapproché du projet par son nom exact.'}` }];
     // Antoine, 23/12/2026 : une OPE de Grist que le dernier envoi ne porte pas, « ce n'est pas du tout censé arriver, sauf erreur de saisie sur UB Invest » : orange, à vérifier. Rien d'affiché côté UB Invest, donc aucun écart chiffré.
-    if (row.gone) return { key: 'gone', step: 'att', who: 'autre', label: 'Pas dans l\'envoi', to: 'la DR', ask: 'Peux-tu rattacher cette OPE à son projet dans UB Invest ?', why: `${code || 'Cette OPE'} n'est pas dans le dernier envoi d'UB Invest : numéro mal saisi, ou OPE pas encore rattachée au projet.`, asks: [
+    if (row.gone) return [{ key: 'gone', step: 'att', who: 'autre', label: 'Pas dans l\'envoi', to: 'la DR', ask: 'Peux-tu rattacher cette OPE à son projet dans UB Invest ?', why: `${code || 'Cette OPE'} n'est pas dans le dernier envoi d'UB Invest : numéro mal saisi, ou OPE pas encore rattachée au projet.`, asks: [
       { to: 'la DR', short: 'OPE à rattacher', why: `${code || 'cette OPE'} est sur ce projet dans Grist, et pas encore rattachée dans UB Invest.`, ask: 'Peux-tu rattacher cette OPE à son projet dans UB Invest ?' },
       { to: 'la gestion', short: 'Numéro à vérifier', why: `le N° ${code || 'de cette OPE'} n'existe pas dans le dernier envoi d'UB Invest.`, ask: 'Peux-tu vérifier le numéro de cette OPE ?' },
-      { to: 'la personne qui suit le projet', short: 'Fiche à relire', why: `la fiche du projet porte ${code || 'une OPE'}, qui n'est pas dans le dernier envoi d'UB Invest.`, ask: 'Peux-tu vérifier le N° OPE de la fiche projet ?' }] };
+      { to: 'la personne qui suit le projet', short: 'Fiche à relire', why: `la fiche du projet porte ${code || 'une OPE'}, qui n'est pas dans le dernier envoi d'UB Invest.`, ask: 'Peux-tu vérifier le N° OPE de la fiche projet ?' }] }];
     if (has('sans-ope')) {
       const waiting = (ctx.waiting && row.projects.flatMap(project => ctx.waiting.get(project.id) || [])) || [];
-      if (unit.elsewhere && unit.elsewhere.length) return { key: 'rang', step: 'att', who: 'moi', label: 'OPE mal rangée', why: `${eur(unit.attP)} de budget sur l'OPE n° ${unit.rank} de la fiche, sans ligne OPE ; le projet porte ${unit.elsewhere.map(item => `${item.code} en OPE n° ${item.rank}`).join(', ')}.` };
-      if (waiting.length) return { key: 'attend', step: 'att', who: 'moi', label: 'OPE à importer', codes: waiting, why: `${waiting.join(', ')} est dans le dernier envoi d'UB Invest, au nom de ce projet, et pas encore dans Grist.` };
-      return { key: 'sans-ope', step: 'att', who: 'autre', label: 'Sans OPE', to: 'la DR', ask: 'Peux-tu rattacher son OPE dans UB Invest ?', why: `La fiche porte ${eur(unit.attP)}, et aucune OPE d'UB Invest n'est reliée à ce projet.` };
+      if (unit.elsewhere && unit.elsewhere.length) return [{ key: 'rang', step: 'att', who: 'moi', label: 'OPE mal rangée', why: `${eur(unit.attP)} de budget sur l'OPE n° ${unit.rank} de la fiche, sans ligne OPE ; le projet porte ${unit.elsewhere.map(item => `${item.code} en OPE n° ${item.rank}`).join(', ')}.` }];
+      if (waiting.length) return [{ key: 'attend', step: 'att', who: 'moi', label: 'OPE à importer', codes: waiting, why: `${waiting.join(', ')} est dans le dernier envoi d'UB Invest, au nom de ce projet, et pas encore dans Grist.` }];
+      return [{ key: 'sans-ope', step: 'att', who: 'autre', label: 'Sans OPE', to: 'la DR', ask: 'Peux-tu rattacher son OPE dans UB Invest ?', why: `La fiche porte ${eur(unit.attP)}, et aucune OPE d'UB Invest n'est reliée à ce projet.` }];
     }
-    if (has('sans-projet')) return { key: 'sans-projet', step: 'att', who: 'moi', label: 'OPE sans projet', why: `${code} (${eur(unit.attO)}) n'est reliée à aucun projet de Grist.` };
+    if (has('sans-projet')) out.push({ key: 'sans-projet', step: 'att', who: 'moi', label: 'OPE sans projet', why: `${code} (${eur(unit.attO)}) n'est reliée à aucun projet de Grist.` });
     if (has('ligne')) {
       // Le premier maillon qui diffère : sa valeur dans Grist, sa valeur dans le dernier envoi (la même que le bouton du Contrôle).
       const field = unit.staleFields[0], word = { att: 'attribué', ae: 'engagé', cp: 'payé', dispoAE: 'disponible AE', dispoCP: 'disponible CP' }[field];
       const grist = { att: unit.attG, ae: unit.aeG, cp: unit.cpG, dispoAE: unit.dispoAEG, dispoCP: unit.dispoCPG }[field], ub = { att: unit.attW, ae: unit.ae, cp: unit.cp, dispoAE: unit.dispoAE, dispoCP: unit.dispoCP }[field];
-      return { key: 'ligne', step: 'att', who: 'moi', label: 'Ligne OPE pas à jour', value: ub, field, why: `Ligne OPE dans Grist : ${word} ${eur(grist)}. Dernier envoi d'UB Invest : ${eur(ub)}.` };
+      out.push({ key: 'ligne', step: 'att', who: 'moi', label: 'Ligne OPE pas à jour', value: ub, field, why: `Ligne OPE dans Grist : ${word} ${eur(grist)}. Dernier envoi d'UB Invest : ${eur(ub)}.` });
     }
-    if (has('sans-parent')) return { key: 'sans-parent', step: '', who: 'moi', label: 'Sans projet parent', why: 'Ce projet est la suite d\'un autre, qui n\'est pas renseigné.' };
-    if (has('budget')) return { key: 'budget', step: 'att', who: 'autre', label: 'Fiche ≠ attribué', to: 'la personne qui suit le projet', ask: `Peux-tu porter le budget de la fiche à ${eur(unit.attO)} ?`, why: `La fiche porte ${eur(unit.attP)}, UB Invest attribue ${eur(unit.attO)}.` };
-    if (has('install')) return { key: 'install', step: 'inst', who: 'autre', label: 'Installé ≠ attribué', to: 'la gestion', ask: 'Peux-tu vérifier le montant de l\'OPE ?', why: `${eur(unit.attO)} attribués, ${eur(unit.inst)} installés sur l'OPE.` };
-    if (has('ae') && !(unit.attO < 0)) return { key: 'ae', step: 'ae', who: 'autre', label: 'Engagé > attribué', to: 'la gestion', ask: 'Peux-tu vérifier les engagements de cette OPE ?', why: `${eur(unit.ae)} engagés pour ${eur(unit.attO)} attribués.` };
-    if (has('cp')) return { key: 'cp', step: 'cp', who: 'autre', label: 'Payé > engagé', to: 'la gestion', ask: 'Peux-tu vérifier les paiements de cette OPE ?', why: `${eur(unit.cp)} payés pour ${eur(unit.ae)} engagés.` };
-    return lateOf(row, ctx);
+    if (has('sans-parent')) out.push({ key: 'sans-parent', step: '', who: 'moi', label: 'Sans projet parent', why: 'Ce projet est la suite d\'un autre, qui n\'est pas renseigné.' });
+    if (has('budget')) out.push({ key: 'budget', step: 'att', who: 'autre', label: 'Fiche ≠ attribué', to: 'la personne qui suit le projet', ask: `Peux-tu porter le budget de la fiche à ${eur(unit.attO)} ?`, why: `La fiche porte ${eur(unit.attP)}, UB Invest attribue ${eur(unit.attO)}.` });
+    if (has('install')) out.push({ key: 'install', step: 'inst', who: 'autre', label: 'Installé ≠ attribué', to: 'la gestion', ask: 'Peux-tu vérifier le montant de l\'OPE ?', why: `${eur(unit.attO)} attribués, ${eur(unit.inst)} installés sur l'OPE.` });
+    if (has('ae') && !(unit.attO < 0)) out.push({ key: 'ae', step: 'ae', who: 'autre', label: 'Engagé > attribué', to: 'la gestion', ask: 'Peux-tu vérifier les engagements de cette OPE ?', why: `${eur(unit.ae)} engagés pour ${eur(unit.attO)} attribués.` });
+    if (has('cp')) out.push({ key: 'cp', step: 'cp', who: 'autre', label: 'Payé > engagé', to: 'la gestion', ask: 'Peux-tu vérifier les paiements de cette OPE ?', why: `${eur(unit.cp)} payés pour ${eur(unit.ae)} engagés.` });
+    return out.length ? out : [lateOf(row, ctx)].filter(Boolean);
   }
   // Les retards de l'exercice en cours. Muets si l'Import BO ne porte pas cet exercice, si le projet est clôturé, si l'OPE n'est pas ouverte cette année, ou s'il ne reste rien à engager (ou à payer).
   function lateOf(row, ctx) {
@@ -165,7 +168,25 @@
   }
   // Les compteurs de l'en-tête : 'att', 'inst', 'ae', 'cp' = les cellules orange de la colonne ; 'late-ae', 'late-cp' = les retards, en gris ; 'all' = tout ce qui coince.
   const STEPS = ['att', 'inst', 'ae', 'cp', 'late-ae', 'late-cp', 'all'];
-  const inStep = (row, step) => !!row.issue && (step === 'all' || (row.issue.who === 'suivi' ? `late-${row.issue.step}` === step : !row.issue.grey && row.issue.step === step));
+  const inStep = (row, step) => (step === 'all' ? !!row.issue : (step.includes(':') ? whyOf(row, step.split(':')[0]) === step.split(':')[1] : row.off.includes(step) || (!!row.issue && row.issue.who === 'suivi' && `late-${row.issue.step}` === step)));
+  // D'un maillon au suivant (fiche → attribué → installé), d'où vient la différence des deux totaux : des sommes de lignes, rangées par cause. La somme des causes EST la différence, au centime (tests).
+  const BRIDGE = {
+    att: { from: 'g', causes: [['fiche', 'Fiche ≠ attribué'], ['grist', 'Dans la fiche seulement'], ['ub', 'Dans UB Invest seulement']] },
+    inst: { from: 'att', causes: [['bare', 'Attribué sans N° OPE'], ['unread', 'Installé pas reçu'], ['off', 'Installé ≠ attribué']] }
+  };
+  const cents = value => Math.round(value * 100) / 100, num0 = value => (value === null || value === undefined ? 0 : value);
+  function whyOf(row, step) {
+    const link = BRIDGE[step], a = row.values[link.from], b = row.values[step];
+    if (Math.abs(num0(b) - num0(a)) <= C.TOLERANCE) return '';
+    if (step === 'inst') return row.bares.length ? 'bare' : (b === null ? 'unread' : 'off');
+    return a === null ? 'ub' : (b === null ? 'grist' : 'fiche');
+  }
+  function bridge(rows, step) {
+    const link = BRIDGE[step], sumOf = (list, key) => sum(list, row => num0(row.values[key]));
+    const causes = link.causes.map(([key, label]) => { const own = rows.filter(row => whyOf(row, step) === key); return { key, label, n: own.length, delta: cents(sumOf(own, step) - sumOf(own, link.from)) }; }).filter(cause => cause.n);
+    const from = sumOf(rows, link.from), to = sumOf(rows, step), rest = cents(to - from - sum(causes, cause => cause.delta));
+    return { from, to, delta: cents(to - from), causes: rest ? causes.concat([{ key: '', label: 'Arrondis (0,50 € au plus par ligne)', n: 0, delta: rest }]) : causes };
+  }
   // Ce qu'UB Invest n'a pas envoyé pour cette ligne : une OPE du dernier envoi, sans son installé, son engagé ou son payé. Une ligne sans OPE n'attend rien.
   const missingOf = row => (row.unit.bare || row.unit.noLine || row.gone ? [] : ['inst', 'ae', 'cp'].filter(key => row.values[key] === null));
   // Pourquoi une ligne sans rien à faire n'a rien : un silence se dit aussi (infobulle de la coche).
@@ -229,7 +250,7 @@
     return {
       available: true, ctx, every, scoped, rows, years, totals: totals(rows, years), groups: groupsOf(rows, S.group, years),
       // Les compteurs comptent les lignes AFFICHÉES, comme les totaux : un compteur cliqué ne laisse pas à côté de lui un nombre qui parle d'autres lignes. `todo` : tout ce qui coince dans le filtre, compteur cliqué ou non.
-      counts: STEPS.reduce((out, step) => { out[step] = rows.filter(row => inStep(row, step)).length; return out; }, {}), todo: scoped.filter(row => row.issue).length, unread: rows.filter(row => row.missing.includes('inst')),
+      counts: STEPS.reduce((out, step) => { out[step] = rows.filter(row => inStep(row, step)).length; return out; }, {}), todo: scoped.filter(row => row.issue).length,
       choices: { prog: present(every.map(row => row.programme), []).sort(rankOf), statut: present(every.flatMap(row => row.statuts), []), type: present(every.map(row => row.type).filter(Boolean), TYPES) }
     };
   }
@@ -273,5 +294,5 @@
   // Les maillons à l'écran : sur une vue par exercice, l'engagé et le payé viennent de l'Import BO ; « Détail BO » éteint, ils n'y sont pas.
   const stepsOf = settings => (settings.years.length && !settings.bo ? ['g', 'att', 'inst'] : ['g', 'att', 'inst', 'ae', 'cp']);
 
-  global.FinanceV2Logic = { stepsOf, TYPES, NO_TYPE, NO_STATUS, NO_AXE, defaults, clean, read, build, inStep, yearsOf, fundsOf, messageOf, boByYear, boDate, frDate, isClosed };
+  global.FinanceV2Logic = { stepsOf, TYPES, NO_TYPE, NO_STATUS, NO_AXE, defaults, clean, read, build, inStep, yearsOf, fundsOf, messageOf, boByYear, boDate, frDate, isClosed, bridge, BRIDGE };
 })(window);

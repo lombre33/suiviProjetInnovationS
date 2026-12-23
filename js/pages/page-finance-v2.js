@@ -119,6 +119,7 @@
     const S = state.settings, choices = (state.model && state.model.choices) || { prog: [], statut: [], type: [] };
     if (kind === 'fin') return Object.keys(FIN).map(key => check(`data-fv-fin="${key}"`, FIN[key], S.fin === key, '', true)).join('');
     if (kind === 'years') return `${check('data-fv-year="all"', 'Tous les exercices', !S.years.length, '', true)}<div class="fv-cks is-years">${global.CoreYears.list().map(year => check(`data-fv-year="${year}"`, String(year), S.years.includes(year))).join('')}</div><div class="fv-popf">${check('data-fv-bo', 'Détail BO', S.bo, boNote())}</div>`;
+    if (kind === 'why:inst' || kind === 'why:att') return bridgeHtml(kind.slice(4));
     const long = choices.prog.length >= LONG_LIST;
     return `<div class="fv-two-cols"><section><h3>Programme</h3>${long ? `<input id="fv-popq" class="fv-search" type="search" placeholder="Chercher un programme…" aria-label="Chercher un programme" autocomplete="off" value="${esc(state.popQ)}">` : ''}<div id="fv-popl" class="fv-cks is-long">${popProgrammes()}</div></section>`
       + `<section><h3>Statut du projet</h3><div class="fv-cks">${list('statut', choices.statut)}</div><h3>Type d'OPE</h3><div class="fv-cks is-duo">${list('type', choices.type)}</div>`
@@ -131,15 +132,23 @@
     if (state.settings.years.length && !ctx.boYears) return 'Rien pour ces exercices dans l\'Import BO';
     return `Engagé et payé par exercice${ctx.boDate ? `, au ${F.frDate(ctx.boDate)}` : ''}`;
   }
+  // D'où vient la différence entre deux maillons (Antoine, 23/12/2026) : une ligne par cause, la somme fait la différence ; chaque cause montre ses lignes.
+  const signed = value => `${value < 0 ? '−' : '+'}${plain(Math.abs(value))}`;
+  function bridgeHtml(step) {
+    const b = F.bridge(state.model.rows, step), name = { g: 'Projet, fiche Grist', att: 'Attribué, UB Invest', inst: 'Installé, UB Invest' }, tr = (label, n, amount, cls) => `<tr${cls ? ' class="is-tot"' : ''}><th scope="row">${label}</th><td>${n}</td><td><span>${esc(amount)}</span></td></tr>`;
+    return `<h3>D'où vient l'écart</h3><table class="fv-mini"><tbody>${tr(name[F.BRIDGE[step].from], plural(state.model.rows.length, 'ligne'), plain(b.from), true)}`
+      + `${b.causes.map(cause => tr(cause.key ? `<button type="button" class="fv-lk" data-fv-step="${step}:${cause.key}" title="Montrer ces lignes">${esc(cause.label)}</button>` : esc(cause.label), cause.n || '', signed(cause.delta))).join('')}${tr(name[step], '', plain(b.to), true)}</tbody></table>`;
+  }
   function popProgrammes() {
     const every = (state.model && state.model.choices.prog) || [], q = L.fold(state.popQ), found = every.filter(name => !q || state.settings.prog.includes(name) || L.fold(name).includes(q));
     return found.length ? list('prog', found) : '<p class="fv-mu">Aucun programme ne correspond.</p>';
   }
   // Ce qui est filtré se lit au-dessus du tableau, et se retire d'un clic.
   const STEP_NAME = { att: 'Attribué : à voir', inst: 'Installé : à voir', ae: 'Engagé : à voir', cp: 'Payé : à voir', 'late-ae': 'Engagé : retards', 'late-cp': 'Payé : retards', all: 'Tout ce qui coince' };
+  const stepName = step => STEP_NAME[step] || (F.BRIDGE[step.split(':')[0]].causes.find(([key]) => key === step.split(':')[1]) || ['', ''])[1];
   function activeHtml(m) {
     const S = state.settings, out = [], off = (key, value, label) => out.push(chip(`data-fv-off="${key}" data-value="${esc(value)}"`, `${label} ✕`, undefined, 'Retirer ce filtre'));
-    if (state.step && state.tab === 'dash') off('step', '', `${STEP_NAME[state.step]}, ${plural(m.rows.length, 'ligne')} sur ${m.scoped.length}`);
+    if (state.step && state.tab === 'dash') off('step', '', `${stepName(state.step)}, ${plural(m.rows.length, 'ligne')} sur ${m.scoped.length}`);
     S.prog.forEach(value => off('prog', value, value)); S.statut.forEach(value => off('statut', value, value)); S.type.forEach(value => off('type', value, `Type ${value}`));
     if (S.neg) off('neg', '', 'Négatifs affichés');
     if (S.group === 'axe' && state.tab === 'dash') off('group', '', 'Groupé par axe');
@@ -178,26 +187,27 @@
     const one = (key, grey) => {
       const n = m.counts[key];
       if (!n) return '';
-      const names = Array.from(new Set(m.rows.filter(row => F.inStep(row, key)).map(row => row.issue.label)));
+      const names = Array.from(new Set(m.rows.filter(row => F.inStep(row, key)).flatMap(row => [row.issue].concat(row.also)).filter(issue => (grey ? issue.grey : issue.step === key)).map(issue => issue.label)));
       return `<button type="button" class="fv-flag${grey ? ' is-grey' : ''}" data-fv-step="${key}" aria-pressed="${state.step === key}" title="${esc(`Montrer ces lignes : ${names.join(', ')}`)}">${plural(n, grey ? 'retard' : 'écart')}</button>`;
     };
     const flags = one(step, false) + one(`late-${step}`, true);
-    if (flags || state.step) return flags; // un compteur est cliqué : la ligne ne parle que des lignes montrées, le bouton « Montrer » et la croix du filtre ramènent aux autres
-    if ((step === 'ae' || step === 'cp') && !m.ctx.boCovers) return '';
-    return m.totals.shown[step] === null ? '' : '<span class="fv-mu" title="Aucun écart sur ce maillon">✓</span>';
+    // Un compteur est cliqué : la ligne ne parle que des lignes montrées, le bouton « Montrer » et la croix du filtre ramènent aux autres. Engagé et payé : un avancement, jamais « le même montant », donc jamais de coche.
+    if (state.step || !F.BRIDGE[step] || m.totals.shown[step] === null) return flags;
+    // Une coche = le même montant que le maillon d'avant, ligne par ligne (Antoine, 23/12/2026). Sinon l'écart est dit, avec d'où il vient.
+    const gap = F.bridge(m.rows, step);
+    if (gap.causes.length) return flags + (flags && step === 'att' ? '' : `<button type="button" class="fv-flag is-grey" data-fv-pop="why:${step}" aria-haspopup="true" aria-expanded="${state.pop === `why:${step}`}" title="D'où vient cet écart avec ${step === 'inst' ? 'l\'attribué' : 'les fiches'}">${esc(signed(gap.delta))}</button>`);
+    return flags || `<span class="fv-ok is-ok" title="${step === 'inst' ? 'Chaque OPE est installée du montant attribué' : 'Chaque fiche porte le montant attribué'}">✓</span>`;
   }
   function headHtml(m) {
     const T = m.totals, part = m.years.length > 0, base = Math.max(T.shown.att || 0, part ? Math.max(T.shown.inst || 0, ...(state.settings.bo ? [T.shown.ae || 0, T.shown.cp || 0] : [])) : 0, 1), width = value => Math.min(100, Math.max(0, (value || 0) / base * 100)).toFixed(1);
     const every = m.groups.length > 0 && m.groups.every(group => state.open.has(group.name));
     const when = m.years.length === 1 ? String(m.years[0]) : `${m.years.length} ans`, source = (key, label) => (!part ? label : ({ g: `fiche, ${when}`, att: `UB Invest, ${when}`, inst: 'tous exercices', ae: 'AE, Import BO', cp: 'CP, Import BO' }[key] || label));
-    // Un installé qui n'est pas arrivé n'est ni un 0 ni un écart : il se dit à la place de la source.
-    const missing = m.unread.length, src = (key, label) => (key === 'inst' && missing && !part ? `<span class="fv-src" title="${esc(`${plural(missing, 'OPE')} dont UB Invest n'a pas envoyé le « Montant total » : ${eur(m.unread.reduce((total, row) => total + (row.values.att || 0), 0))} attribués, ni comptés dans l'installé ni comparés.`)}">${missing} pas reçu${missing > 1 ? 's' : ''}</span>` : `<span class="fv-src">${esc(source(key, label))}</span>`);
-    const cell = ([key, label, from]) => `<th scope="col" title="${esc(m.sources[key])}"><span class="fv-st">${label}</span>${src(key, from)}<span class="fv-amt">${esc(part && !T.shown[key] && (key === 'g' || key === 'att') ? '—' : plain(T.shown[key]))}</span><span class="fv-bar" aria-hidden="true"><i style="width:${width(T.shown[key])}%"></i></span>${key === 'g' ? '' : flagHtml(m, key)}</th>`;
+    const cell = ([key, label, from]) => `<th scope="col" title="${esc(m.sources[key])}"><span class="fv-st">${label}</span><span class="fv-src">${esc(source(key, from))}</span><span class="fv-amt">${esc(part && !T.shown[key] && (key === 'g' || key === 'att') ? '—' : plain(T.shown[key]))}</span><span class="fv-bar" aria-hidden="true"><i style="width:${width(T.shown[key])}%"></i></span>${key === 'g' ? '' : flagHtml(m, key)}</th>`;
     const duo = T.rate ? [T.rate.ae, T.rate.cp].map(value => Math.min(100, value / T.rate.att * 100).toFixed(1)) : [0, 0], all = m.todo;
     return `<tr class="fv-chain"><th scope="col"><span class="fv-st">${plural(m.groups.length, state.settings.group === 'axe' ? 'axe' : 'programme')}</span><span class="fv-src">une ligne par OPE</span><button type="button" class="fv-lk fv-fold" data-fv-fold>${every ? 'Tout replier' : 'Tout déplier'}</button></th>${stepsNow().map(cell).join('')}`
       + `<th scope="col" title="${esc(m.sources.rate)}"><span class="fv-st">Engagé · Payé</span><span class="fv-src">${part ? 'tous exercices' : '÷ attribué total'}</span><span class="fv-amt">${rateHtml(T.rate)}</span><span class="fv-bar is-duo" aria-hidden="true"><i class="is-ae" style="width:${duo[0]}%"></i><i style="width:${duo[1]}%"></i></span></th>`
       + `<th scope="col"><span class="fv-st">À faire</span><span class="fv-src">${part ? 'tous exercices' : `sur ${plural(m.scoped.length, 'ligne')}`}</span><span class="fv-amt">${state.step ? m.rows.length : all}</span><span class="fv-bar is-none" aria-hidden="true"></span>`
-      + `${all ? `<button type="button" class="fv-flag is-grey" data-fv-step="all" aria-pressed="${state.step === 'all'}" title="Les lignes où quelque chose coince">${state.step === 'all' ? 'Tout réafficher' : 'Montrer'}</button>` : '<span class="fv-mu">✓</span>'}</th></tr>`;
+      + `${all ? `<button type="button" class="fv-flag is-grey" data-fv-step="all" aria-pressed="${state.step === 'all'}" title="Les lignes où quelque chose coince">${state.step === 'all' ? 'Tout réafficher' : 'Montrer'}</button>` : (m.scoped.some(row => row.missing.length) ? '' : '<span class="fv-ok is-ok">✓</span>')}</th></tr>`;
   }
   function groupHtml(group) {
     const T = group.totals, open = isOpen(group.name);
@@ -208,7 +218,7 @@
   // Une cellule : son montant ; orange si c'est lui qui coince (jamais sur une vue par exercice, qui ne compare rien) ; « pas reçu » si UB Invest ne l'a pas envoyé ; « — » si la ligne n'en attend pas.
   const NONE = { g: 'Aucun projet de Grist sur cette OPE', att: 'Rien d\'attribué dans le dernier envoi', inst: 'Pas d\'OPE, donc pas d\'installé', ae: 'Pas d\'OPE, donc rien d\'engagé', cp: 'Pas d\'OPE, donc rien de payé' };
   function cellHtml(row, key, part) {
-    const value = row.shown[key], issue = row.issue, bad = !!issue && !part && !issue.grey && issue.step === key;
+    const value = row.shown[key], bad = !part && row.off.includes(key);
     if (bad) return `<span class="fv-dif">${esc(plain(value))}</span>`;
     if (part && (key === 'ae' || key === 'cp') && value === null && !row.unit.bare && !row.unit.noLine) return '<span class="fv-mu" title="L\'Import BO n\'a rien pour ces exercices">pas reçu</span>';
     if (part && !value && (key === 'g' || key === 'att')) return DASH('Rien d\'attribué sur ces exercices');
@@ -219,6 +229,7 @@
   function missingHtml(row, key) {
     const unit = row.unit;
     if (key === 'inst' && unit.instState === 'divergent') return `<span class="fv-mu" title="${esc(`UB Invest donne plusieurs montants pour cette OPE${unit.instValues && unit.instValues.length ? ` : ${unit.instValues.map(eur).join(', ')}` : ''}. Aucun n'est choisi.`)}">plusieurs</span>`;
+    if (key === 'inst') return `<span class="fv-mu" title="${esc(global.ControlGestionPage.instWhyText(unit))}">pas reçu</span>`; // la cause et le geste, avec les mots du Contrôle
     return `<span class="fv-mu" title="${esc(`${{ inst: 'Le montant total de l\'OPE', ae: 'L\'engagé', cp: 'Le payé' }[key]} n'est pas dans le dernier envoi d'UB Invest`)}">pas reçu</span>`;
   }
   function rowHtml(row, part) {
@@ -232,23 +243,32 @@
   // Une seule chose par ligne : un bouton qui écrit, ou un constat et le message à copier, ou un retard.
   function doHtml(row) {
     const issue = row.issue;
-    if (!issue) return row.missing.length ? DASH(row.quiet) : `<span class="fv-ok is-ok" title="${esc(row.quiet)}">✓</span>`;
+    if (!issue) return row.missing.length ? `<span class="fv-mu" title="${esc(row.missing.includes('inst') ? global.ControlGestionPage.instWhyText(row.unit) : row.quiet)}">${row.missing.includes('inst') ? 'Installé' : 'Consommé'} pas reçu</span>` : `<span class="fv-ok is-ok" title="${esc(row.quiet)}">✓</span>`;
     if (issue.who === 'suivi') return `<span class="fv-mu" title="${esc(issue.why)}">${esc(issue.label)}</span>`;
     if (issue.key === 'ligne') return `<span class="fv-two"><span class="fv-wr" title="${esc(issue.why)}">${esc(issue.label)}</span>${takeButton(row)}</span>`;
-    const said = `<span class="${issue.grey ? 'fv-mu' : 'fv-wr'}" title="${esc(issue.why)}">${esc(issue.label)}</span>`;
-    if (issue.who === 'autre') return said + mailButton(row);
-    if (issue.key === 'rang') return said + button('data-fv-rangs', 'Remettre en ordre', 'Range les OPE du projet sans trou, l\'OPE 1 d\'abord ; le budget saisi reste où il est. Un lot annulable.');
-    if (issue.key === 'sans-parent') return said + (state.row === row.id ? '' : button('data-fv-toggle-row', 'Régler', 'Choisir ou créer le projet parent'));
-    return said + button('data-fv-import', 'Dans l\'import', 'Ouvre cette ligne dans l\'onglet Import UB Invest', 'is-quiet');
+    const said = `<span class="${issue.grey ? 'fv-mu' : 'fv-wr'}" title="${esc([issue].concat(row.also).map(item => item.why).join('\n'))}">${esc(issue.label)}${row.also.length ? ` +${row.also.length}` : ''}</span>`;
+    return said + actsHtml(row);
   }
+  // Les gestes d'une ligne, sans son constat : l'onglet Structure les reprend sous sa ligne, où le constat est déjà dit.
+  function actsHtml(row) {
+    const issue = row.issue;
+    if (!issue) return '';
+    if (issue.who === 'autre') return mailButton(row);
+    if (issue.key === 'ligne') return takeButton(row);
+    if (issue.key === 'rang') return button('data-fv-rangs', 'Remettre en ordre', 'Range les OPE du projet sans trou, l\'OPE 1 d\'abord ; le budget saisi reste où il est. Un lot annulable.');
+    if (issue.key === 'sans-parent' && state.tab !== 'dash') return parentActs(row); // seul le Dashboard a une ligne qui s'ouvre sur ces gestes : ailleurs, ils sont là tout de suite
+    if (issue.key === 'sans-parent') return state.row === row.id ? '' : button('data-fv-toggle-row', 'Régler', 'Choisir ou créer le projet parent');
+    return state.tab === 'import' ? button('data-fv-lots', 'Aller à l\'import', 'Ouvre la page Import UB Invest', 'is-quiet') : button('data-fv-import', 'Dans l\'import', 'Ouvre cette ligne dans l\'onglet Import UB Invest', 'is-quiet');
+  }
+  const parentActs = row => (global.ParentCheckUI ? global.ParentCheckUI.actionsHtml(global.ParentCheckUI.firstOf(row.projects.map(project => project.id)), 'fv-b') : '');
   const takeButton = row => button('data-fv-take', CoreLabels.takeUb(eur(row.issue.value)), 'Met la ligne OPE de Grist à jour avec le dernier envoi d\'UB Invest (attribué, engagé, payé, disponible). Le budget de la fiche ne bouge pas. Un lot annulable.');
   const mailButton = row => button('data-fv-mail', 'Signaler', 'Prépare un message à copier. Rien n\'est envoyé.', 'is-quiet');
 
   // --- Dessin : la ligne qui s'ouvre -----------------------------------------------------------------------------------------------------------
   function detailHtml(row) {
     const issue = row.issue, unit = row.unit, Y = F.yearsOf(row), funds = F.fundsOf(row, state.model.ctx);
-    const acts = !issue ? '' : (issue.key === 'sans-parent' && global.ParentCheckUI ? global.ParentCheckUI.actionsHtml(global.ParentCheckUI.firstOf(row.projects.map(project => project.id)), 'fv-b') : (issue.key === 'bare' ? mailButton(row) : ''));
-    const why = issue ? `<div class="fv-why"><span>${esc(issue.why)}</span>${acts}</div>` : '';
+    const acts = !issue ? '' : (issue.key === 'sans-parent' ? parentActs(row) : (issue.key === 'bare' ? mailButton(row) : ''));
+    const why = issue ? `<div class="fv-why"><span>${esc(issue.why)}</span>${acts}</div>${row.also.map(item => `<div class="fv-why"><span><b>${esc(item.label)}</b> · ${esc(item.why)}</span></div>`).join('')}` : '';
     const line = (label, values, cls) => `<tr${cls ? ` class="${cls}"` : ''}><th scope="row">${esc(label)}</th>${values.map(value => `<td>${value === undefined ? '' : (value === null ? '—' : `<span>${esc(plain(value))}</span>`)}</td>`).join('')}</tr>`;
     // « Détail BO » éteint : l'attribué par exercice seul ; allumé : l'engagé et le payé de l'Import BO à côté, et le total de l'OPE chez UB Invest dessous (deux sources, deux lignes).
     const bo = state.settings.bo, own = Y.years.filter(item => bo || item.att), cols = (att, ae, cp) => (bo ? [att, ae, cp] : [att]);
@@ -303,7 +323,7 @@
     else { const next = document.createElement('div'); next.innerHTML = barHtml(); $('fv-ctls').replaceWith(next.querySelector('#fv-ctls')); if (document.activeElement !== $('fv-q')) $('fv-q').value = state.settings.q; }
     $('fv-tabs').innerHTML = tabsHtml(); $('fv-bar').hidden = state.tab === 'notes';
     drawPop(); drawToast(); focus();
-    if (notes) openNotes(); else if (state.tab === 'import') IMP.mount();
+    if (notes) openNotes(); else if (state.tab === 'import' || state.tab === 'struct') IMP.mount();
   }
   // Les notes : le plan d'engagement et le RH de la page Finance (mêmes tables, même enregistrement), côte à côte. L'exercice choisi ici reste ici.
   let notesPages = null;
@@ -436,7 +456,7 @@
     'data-fv-neg': () => set({ neg: !state.settings.neg }),
     'data-fv-off': el => { const key = el.dataset.fvOff; if (key === 'step') { state.step = ''; render(); } else if (key === 'neg') set({ neg: false }); else if (key === 'group') set({ group: 'prog' }); else set({ [key]: state.settings[key].filter(item => item !== el.dataset.value) }); },
     'data-fv-clear': clearAll,
-    'data-fv-step': el => { const step = el.dataset.fvStep; state.step = state.step === step ? '' : step; state.row = ''; render(); },
+    'data-fv-step': el => { const step = el.dataset.fvStep; closePop(); state.step = state.step === step ? '' : step; state.row = ''; render(); },
     'data-fv-fold': () => { const names = state.model.groups.map(group => group.name), every = names.every(name => state.open.has(name)); state.open = new Set(every ? [] : names); if (every) { state.row = ''; if (state.step) state.step = ''; } render(); },
     'data-fv-group-name': el => { const name = el.dataset.fvGroupName; if (state.open.has(name)) state.open.delete(name); else state.open.add(name); render(); },
     'data-fv-toggle-row': el => { const row = rowOf(el); if (row) toggleRow(row); },
@@ -453,7 +473,7 @@
     'data-fv-again': () => { const run = state.toast && state.toast.act && state.toast.act.run; state.toast = null; drawToast(); if (run) run(); },
     'data-fv-untoast': () => { state.toast = null; clearTimeout(toastTimer); drawToast(); }
   };
-  const shared = { state, render, sourcesOf, write, say, button, doHtml: row => doHtml(row), rowOf, show, closePop: () => closePop(), goImport: (row, node) => goImport(row, node) };
+  const shared = { state, render, sourcesOf, write, say, button, doHtml: row => doHtml(row), actsHtml: row => actsHtml(row), setTab: tab => setTab(tab), rowOf, show, closePop: () => closePop(), goImport: (row, node) => goImport(row, node) };
   IMP.install(shared); STR.install(shared);
   Object.assign(ACTIONS, IMP.actions, STR.actions);
   const SELECTOR = Object.keys(ACTIONS).map(name => `[${name}]`).join(',');
