@@ -174,6 +174,18 @@
       assertDeepEqual(offenders, [], 'chaînes ambiguës dans le code');
     });
 
+    // E5 (Antoine, 23/12/2026 : « « Attribué » partout ») : le montant donné par UB Invest ne se dit plus « déclaré », sur aucun écran.
+    it('aucune chaîne affichée ne dit « Déclaré » pour le montant d\'UB Invest : le mot est « Attribué », sur tous les écrans', async function () {
+      const word = /[Dd]éclarée?s?(?![a-zà-ÿ])/, offenders = [];
+      for (const file of await sourceFiles()) {
+        let source = '';
+        try { const response = await fetch(`../${file}`, { cache: 'no-store' }); if (!response.ok) continue; source = await response.text(); } catch (err) { continue; }
+        codeLines(source).forEach(({ n, text }) => { if (word.test(text)) offenders.push(`${file}:${n} ${text.trim().slice(0, 120)}`); });
+      }
+      assertDeepEqual(offenders, [], '« déclaré » encore affiché (écrire « attribué »)');
+      assertTrue(['Déclaré UB Invest', 'le montant déclaré', 'OPE déclarées'].every(text => word.test(text)) && !word.test('index.html déclare une politique') && !word.test('Attribué UB Invest'), 'la règle repère le mot et lui seul');
+    });
+
     // 17/12/2026 (audit F7 : 18 lectures « acronyme sinon titre » écrites à la main, hors de `CoreUtils.projectName`) : le nom d'un projet affiché se lit à UN seul endroit (acronyme, sinon titre,
     // sinon le repli donné). Une lecture à la main change de règle sans qu'on le voie (espaces, valeur vide). Une lecture « titre d'abord » (le titre complet) n'est pas un nom : elle reste libre.
     const HAND_NAME = /\bAcronyme\b[)\s]*\|\|[^;{}|,]{0,30}?\bProjet\b/;

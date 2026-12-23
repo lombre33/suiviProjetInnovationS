@@ -366,7 +366,7 @@ a.cg-ubfund:hover, a.cg-ubfund:focus-visible { text-decoration:underline; }
 .cg-d { color:var(--warning-ink); font-weight:800; font-variant-numeric:tabular-nums; }
 .cg-yr { display:grid; grid-template-columns:minmax(0, 1.35fr) minmax(0, 1fr); gap:14px; }
 @media (max-width: 900px) { .cg-yr { grid-template-columns:1fr; } }
-/* « Déclaré par année » prend toute la largeur (audit C2, 17/12/2026 : jusqu'à 9 années + Reste + Total, le tableau défilait de côté dès 6 années) ; consommation et financeurs partagent la ligne du dessous : même hauteur d'ensemble. */
+/* « Attribué par année » prend toute la largeur (audit C2, 17/12/2026 : jusqu'à 9 années + Reste + Total, le tableau défilait de côté dès 6 années) ; consommation et financeurs partagent la ligne du dessous : même hauteur d'ensemble. */
 .cg-yr > div:first-child { grid-column:1 / -1; }
 .cg-yr h3 { margin:0 0 6px; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); }
 .cg-yr .cg-fin { margin-top:0; }
