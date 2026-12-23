@@ -175,7 +175,7 @@
     const numero = text(ligne.N_OPE).trim();
     // Ligne dont on sait seulement où elle sera ouverte : pas encore de numéro (12/11/2026).
     return {
-      id: ligne.id, label: `${numero ? 'OPE n°' + numero : 'N° OPE à venir'}${structureLabel ? ' — chez ' + structureLabel : ''}`, muted: false,
+      id: ligne.id, label: `${numero || 'N° à venir'}${structureLabel ? ' · ' + structureLabel : ''}`, muted: false,
       complete: !!numero && !!structureLabel, unreadable: !!structureHidden, title: structureHidden ? structureHidden.title : ''
     };
   }

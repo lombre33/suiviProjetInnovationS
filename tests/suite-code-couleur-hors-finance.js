@@ -82,7 +82,8 @@
       await withSheets(async root => {
         const diese = probe(root, '<div class="install-zones"><button type="button" class="install-lieu-btn is-diese is-on">DIESE</button></div>').querySelector('button');
         const autre = probe(root, '<div class="install-zones"><button type="button" class="install-lieu-btn is-autre is-on">AUTRE</button></div>').querySelector('button');
-        const d = hueOf(getComputedStyle(diese).backgroundColor), a = hueOf(getComputedStyle(autre).backgroundColor);
+        const d = hueOf(getComputedStyle(diese).borderTopColor), a = hueOf(getComputedStyle(autre).borderTopColor);
+        assertTrue(getComputedStyle(diese).backgroundColor !== getComputedStyle(autre).backgroundColor, 'deux fonds différents');
         assertTrue(!!d && d.h >= 200 && d.h < 250, 'DIESE : bleu (teinte ' + (d && d.h) + ')');
         assertTrue(!a || a.s < 0.25, 'AUTRE : gris, sans couleur propre (teinte ' + (a && a.h) + ', saturation ' + (a && a.s.toFixed(2)) + ')');
       });

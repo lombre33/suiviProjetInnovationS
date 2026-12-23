@@ -5,12 +5,14 @@
  * dans Grist. Ici, les VRAIES feuilles de style :
  *   1. la zone qui répond à la souris fait 24 px au moins, même quand le dessin reste plus petit ; la mesure est celle du parcours (`__smallTargets`, règle `cible`), éprouvée sur un bouton trop petit ;
  *   2. les trois mots de la barre de signature sont entiers, à chaque étape et de 1 000 à 1 366 px, et la carte ne grandit pas ;
- *   3. un bouton des Instances à fond plein garde son texte blanc : `.in-root button{color:inherit}` est plus fort qu'une classe seule, le nom de l'instance choisie s'écrivait en noir sur le bleu.
+ *   3. un bouton des Instances a la taille, la graisse et la couleur que sa classe écrit : `.in-root button{font:inherit;color:inherit}` battait toute classe seule, 26 sortes de bouton s'affichaient en 13 px maigre et noir ;
+ *   4. le bleu plein ne sert qu'à l'action principale : « choisi » est une pilule blanche ou bleu pâle à texte bleu, partout hors des anciennes pages Finance ;
+ *   5. un bouton à texte fait 24, 26 (dans une barre d'onglets), 30 ou 36 px de haut, rien d'autre.
  */
 (function () {
   'use strict';
 
-  const SHEETS = ['css/fonts.css', 'style.css', 'kanban.css', 'css/theme.css', 'css/creation-projet.css', 'css/administratif.css', 'css/date-input.css', 'css/duplicates.css', 'css/installation.css', 'css/instances.css'];
+  const SHEETS = ['css/fonts.css', 'style.css', 'kanban.css', 'css/theme.css', 'css/creation-projet.css', 'css/administratif.css', 'css/date-input.css', 'css/duplicates.css', 'css/installation.css', 'css/instances.css', 'css/access.css'];
 
   // Un morceau de page dans une iframe à la largeur voulue, avec les vraies feuilles et la vraie police ; elle est au premier plan pour que `elementFromPoint` réponde.
   async function inFrame(width, html, run) {
@@ -95,15 +97,57 @@
     }));
   });
 
-  describe('Instances — un bouton à fond plein garde son texte blanc', function () {
-    it('chaque classe de css/instances.css qui écrit en blanc, posée sur un bouton, s\'affiche vraiment en blanc', async function () {
+  describe('Instances — un bouton a l\'allure que sa classe écrit', function () {
+    // Les classes posées sur un bouton par la page, et ce que css/instances.css écrit pour elles dans des règles d'UNE classe (la dernière gagne) : les seules qu'un socle trop fort peut battre.
+    async function declared(prop) {
       const css = await (await fetch('../css/instances.css', { cache: 'no-store' })).text(), js = await (await fetch('../js/pages/page-instances.js', { cache: 'no-store' })).text();
-      const buttons = new Set(Array.from(js.matchAll(/<button[^>]*?class="([a-z][\w -]*)/g)).flatMap(hit => hit[1].trim().split(/\s+/)));
-      // Les règles d'UNE classe (préfixée ou non par .in-root), les seules que `.in-root button` peut battre.
-      const names = Array.from(css.matchAll(/^(?:\.in-root )?\.in-([\w-]+)\{[^}]*?(?:^|[;{])color:#fff/gm)).map(hit => hit[1]).filter(name => buttons.has(name));
-      assertTrue(names.includes('inst-badge') && names.includes('pillbtn'), `classes lues : ${names.join(', ')}`);
-      const colours = await inFrame(1100, `<div class="in-root">${names.map(name => `<button type="button" class="in-${name}">${name}</button>`).join('')}</div>`, (doc, win) => Array.from(doc.querySelectorAll('button')).map(button => `${button.className} ${win.getComputedStyle(button).color}`));
-      assertDeepEqual(colours.filter(line => !/rgb\(255, 255, 255\)$/.test(line)), [], 'texte qui n\'est pas blanc');
+      const buttons = new Set(Array.from(js.matchAll(/<button[^>]*?class="([a-z][\w -]*)/g)).flatMap(hit => hit[1].trim().split(/\s+/))), out = new Map();
+      Array.from(css.matchAll(/^((?:\.in-[\w-]+,)*\.in-[\w-]+)\{([^}]*)\}/gm)).forEach(([, list, body]) => { const value = (new RegExp(`(?:^|;)${prop}:([^;]+)`).exec(body) || [])[1]; if (value) list.split(',').map(sel => sel.slice(4)).filter(name => buttons.has(name)).forEach(name => out.set(name, value)); });
+      return out;
+    }
+    const drawn = (names, prop) => inFrame(1100, `<div class="in-root">${names.map(name => `<button type="button" class="in-${name}">${name}</button>`).join('')}</div>`, (doc, win) => Array.from(doc.querySelectorAll('button')).map(button => win.getComputedStyle(button).getPropertyValue(prop)));
+
+    ['font-weight', 'font-size'].forEach(prop => it(`${prop} : ce que chaque classe écrit est ce qui s'affiche`, async function () {
+      const wanted = await declared(prop), names = Array.from(wanted.keys());
+      assertTrue(['inst-badge', 'chip', 'sel', 'pillbtn'].every(name => names.includes(name)), `classes lues : ${names.join(', ')}`);
+      const got = await drawn(names, prop);
+      assertDeepEqual(names.filter((name, i) => got[i] !== wanted.get(name)).map(name => `${name} : ${wanted.get(name)} écrit, ${got[names.indexOf(name)]} affiché`), []);
+    }));
+
+    it('un texte écrit en blanc s\'affiche en blanc', async function () {
+      const names = Array.from((await declared('color')).entries()).filter(([, value]) => value === '#fff').map(([name]) => name);
+      assertTrue(names.includes('pillbtn'), `classes lues : ${names.join(', ')}`);
+      assertDeepEqual((await drawn(names, 'color')).map((colour, i) => `${names[i]} ${colour}`).filter(line => !/rgb\(255, 255, 255\)$/.test(line)), []);
+    });
+  });
+
+  describe('Un seul langage de boutons, hors des anciennes pages Finance', function () {
+    // Toutes les règles des feuilles de style de ces pages : { sel, body }.
+    const PAGES = ['style.css', 'kanban.css', 'css/administratif.css', 'css/installation.css', 'css/todo.css', 'css/instances.css', 'css/creation-projet.css', 'css/access.css', 'css/duplicates.css', 'css/finance-v2.css'];
+    const rules = async () => (await Promise.all(PAGES.map(async href => { const css = (await (await fetch(`../${href}`, { cache: 'no-store' })).text()).replace(/\/\*[\s\S]*?\*\//g, ''); return Array.from(css.matchAll(/([^{}]+)\{([^{}]*)\}/g)).flatMap(([, list, body]) => list.split(/,(?![^(]*\))/).map(sel => ({ href, sel: sel.trim(), body }))); }))).flat();
+    // Exceptions, chacune avec sa raison.
+    const BLUE_OK = {
+      '.cp-chip.active': 'fenêtres : refaites avec leur gabarit unique (maquette du 23/12/2026, réponse attendue)', '.cp-seg button[aria-pressed="true"]': 'fenêtres : idem', '.cp-dot.active': 'fenêtres : idem',
+      '.admin-partner-segs[data-level="1"] .is-on': 'étape « Relu » faite, pas un choix', '.fv-ck[aria-pressed="true"] i': 'case à cocher : la case, pas le bouton',
+      '.in-togg.in-on .in-box': 'case d\'un interrupteur : la case, pas le bouton',
+      '.in-grow .in-dispo .in-ib.in-on': 'créneau d\'un invité : bleu = présence prévue (14/12/2026)',
+      '.in-grow .in-seg-prevu button.in-on.in-ok': 'réponse d\'un invité : bleu = présence prévue (14/12/2026)',
+      '.in-chip.in-current .in-chip-n': 'numéro de l\'étape en cours, pas l\'étape choisie'
+    };
+
+    const OLD_FINANCE = /^:is\(#view-dashboard|^#view-(?:import|controle|ope)|^\.subnav-fin /; // inchangées tant que la Finance V2 ne les remplace pas
+    it('« choisi » n\'est jamais écrit sur un fond bleu plein', async function () {
+      const chosen = /\.(?:is-on|is-active|is-selected|in-on|in-sel-on|in-current|active)(?![\w-])|aria-(?:checked|selected|pressed)="?true|inst-badge/, blue = /background(?:-color)?:\s*(?:var\(--accent(?:-h|-hover)?[,)]|var\(--bg-2f6fed|#2f6fed|#2558c4)/i;
+      const all = await rules(), hits = all.filter(rule => chosen.test(rule.sel) && blue.test(rule.body) && !/::|:hover/.test(rule.sel) && !OLD_FINANCE.test(rule.sel)).map(rule => rule.sel);
+      assertTrue(all.length > 1500, `${all.length} règles lues`);
+      assertDeepEqual(hits.filter(sel => !BLUE_OK[sel]), [], 'bleu plein pour dire « choisi » : prendre --accent-soft et --accent-hover-ink');
+    });
+
+    it('un bouton à texte fait 24, 26, 30 ou 36 px de haut', async function () {
+      const html = '<div class="in-root"><button class="in-inst-badge">a</button><button class="in-inst-opt">a</button><button class="in-sel">a</button><button class="in-tp">a</button><button class="in-chip">a</button><button class="in-tchip">a</button><button class="in-pillbtn">a</button><span class="in-seg"><button>a</button></span></div>'
+        + '<button class="btn">a</button><button class="admin-tab">a</button><button class="admin-advance-btn">a</button><div class="mode-rows"><button class="admin-advance-btn">a</button></div><button class="admin-pop-btn">a</button><button class="admin-transmit-btn">a</button><button class="admin-file-name">a</button><button class="install-lieu-btn">a</button><button class="kanban-lane-btn">a</button><button class="kanban-restore-chip">a</button><button class="access-badge">6</button>';
+      const heights = await inFrame(1100, html, doc => Array.from(doc.querySelectorAll('button')).map(button => `${button.className || 'in-seg'} ${button.getBoundingClientRect().height}`));
+      assertDeepEqual(heights.filter(line => !/ (24|26|30|36)$/.test(line)), [], 'hauteurs hors des quatre tailles');
     });
   });
 })();

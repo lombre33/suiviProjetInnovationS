@@ -3,7 +3,7 @@
 
 /* Pastille de l'en-tête, et de la barre de filtres d'un écran concerné. */
 .access-badge, .access-flag { display:inline-flex; align-items:center; justify-content:center; gap:5px; flex:none; border:1px solid var(--warning-soft-border); background:var(--warning-soft); color:var(--warning-ink); border-radius:999px; font:inherit; font-size:12px; font-weight:800; cursor:pointer; line-height:1; }
-.access-badge { padding:6px 10px; }
+.access-badge { height:30px; padding:0 10px; }
 .access-flag { width:30px; height:30px; padding:0; margin-left:auto; }
 .access-badge:hover, .access-flag:hover { background:var(--bg-ffe7c2,#ffe7c2); border-color:var(--bd-f5c27a,#f5c27a); }
 .access-badge:focus-visible, .access-flag:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }

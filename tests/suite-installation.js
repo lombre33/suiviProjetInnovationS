@@ -249,8 +249,9 @@
   describe('Installation des fonds — contenu de la carte (programme, convention, action OPE, ligne OPE/structure, commentaire, montant, budget par masse)', function () {
     it('affiche la pastille ligne OPE/structure', async function () {
       await loadFixtureState();
-      assertEqual(cardAt('creation', 1, 'INNOVX').querySelector('.install-chip-ope').textContent, 'OPE n°OPE-2026-001 — chez LAB1');
-      assertEqual(cardAt('creation', 2, 'NOTIFY').querySelector('.install-chip-ope').textContent, 'OPE n°OPE-2026-003 — chez DIESE');
+      assertEqual(cardAt('creation', 1, 'INNOVX').querySelector('.install-chip-ope').textContent, 'OPE-2026-001 · LAB1');
+      assertEqual(cardAt('creation', 2, 'NOTIFY').querySelector('.install-chip-ope').textContent, 'OPE-2026-003 · DIESE');
+      assertDeepEqual(Array.from(document.querySelectorAll('.install-chip-ope')).map(chip => chip.textContent).filter(label => /OPE\s*n°\s*OPE|— chez/.test(label)), [], 'le numéro dit déjà « OPE » : jamais deux fois, la pastille tient sur une ligne');
     });
 
     it('pas de pastille d\'action en zone Création sauf « Action à déterminer » (sobre, jamais en alerte)', async function () {
@@ -281,14 +282,14 @@
       assertEqual(opeChip.tagName, 'SPAN', 'rien à ouvrir sans ligne OPE');
     });
 
-    it('une ligne OPE sans numéro mais avec sa structure reste classée et s\'affiche « N° OPE à venir — chez … »', async function () {
+    it('une ligne OPE sans numéro mais avec sa structure reste classée et s\'affiche « N° à venir · structure », comme partout (CoreUtils.opeLabel)', async function () {
       await loadFixtureState();
       const lignes = window.CoreState.getTable('Lignes_OPE').map(l => l.id === 3 ? { ...l, N_OPE: '' } : l);
       window.CoreState.setTable('Lignes_OPE', lignes);
       window.renderInstallation();
       const card = cardAt('creation', 2, 'NOTIFY');
       assertEqual(card.dataset.lieu, 'diese', 'la structure suffit à classer la carte côté DIESE');
-      assertEqual(card.querySelector('.install-chip-ope').textContent, 'N° OPE à venir — chez DIESE');
+      assertEqual(card.querySelector('.install-chip-ope').textContent, 'N° à venir · DIESE');
       assertTrue(!!card.querySelector('[data-open-ope]'), 'la pastille ouvre toujours la modale OPE, pour y renseigner le numéro');
     });
 
@@ -637,7 +638,7 @@
       const moved = cardAt('creation', 1, 'INNOVX');
       assertTrue(!!moved, 'INNOVX reste à son jalon');
       assertEqual(moved.dataset.lieu, 'diese', 'mais passe du côté DIESE (couleur bleue)');
-      assertEqual(moved.querySelector('.install-chip-ope').textContent, 'OPE n°OPE-2026-001-bis — chez DIESE');
+      assertEqual(moved.querySelector('.install-chip-ope').textContent, 'OPE-2026-001-bis · DIESE');
     });
 
     it('annuler ne change rien', async function () {
@@ -647,7 +648,7 @@
       opeModal().querySelector('[data-cp-cancel]').onclick();
       assertFalse(!!opeModal());
       assertEqual(window.__TEST_CALLS__.length, 0, 'aucun appel Grist');
-      assertEqual(innovxCard().querySelector('.install-chip-ope').textContent, 'OPE n°OPE-2026-001 — chez LAB1');
+      assertEqual(innovxCard().querySelector('.install-chip-ope').textContent, 'OPE-2026-001 · LAB1');
     });
 
     it('un projet sans ligne OPE n\'a pas de pastille à ouvrir', async function () {

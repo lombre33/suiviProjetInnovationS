@@ -11,18 +11,19 @@
 .install-lieu-btn { appearance:none; display:inline-flex; align-items:center; gap:8px; height:36px; padding:0 14px 0 11px; border-radius:999px; border:1.5px solid var(--border-strong); background:var(--surface); color:var(--text-muted); font:inherit; font-size:13px; font-weight:800; cursor:pointer; white-space:nowrap; }
 .install-lieu-dot { width:11px; height:11px; border-radius:50%; background:transparent; border:2px solid currentColor; }
 .install-lieu-count { font-size:12px; font-weight:700; opacity:.85; font-variant-numeric:tabular-nums; }
-.install-lieu-btn.is-diese.is-on { background:var(--bg-2f6fed,#2f6fed); border-color:var(--bd-2f6fed,#2f6fed); color:#fff; }
-.install-lieu-btn.is-autre.is-on { background:var(--install-autre,#5b6577); border-color:var(--install-autre,#5b6577); color:#fff; }
-.install-lieu-btn.is-on .install-lieu-dot { background:var(--surface,#fff); border-color:var(--surface,#fff); }
-.install-lieu-btn.is-diese:not(.is-on):hover { border-color:var(--bd-2f6fed,#2f6fed); color:var(--fg-2558c4,#2558c4); }
-.install-lieu-btn.is-autre:not(.is-on):hover { border-color:var(--install-autre,#5b6577); color:var(--text); }   /* --install-autre-text n'existe que DANS .install-zones : ici (la bascule est au-dessus) son repli clair #46536a restait sur le fond sombre (parcours --theme=sombre, 17/12/2026) */
+/* « Affiché » : le fond pâle du lieu, bleu pour DIESE et gris pour AUTRE (les couleurs du bord des cartes) ; le bleu plein ne sert qu'à l'action principale. */
+.install-lieu-btn.is-diese.is-on { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent-hover-ink); }
+.install-lieu-btn.is-autre.is-on { background:var(--surface-sunken); border-color:var(--install-autre,#5b6577); color:var(--text); }
+.install-lieu-btn.is-on .install-lieu-dot { background:currentColor; }
+.install-lieu-btn.is-diese:not(.is-on):hover { border-color:var(--bd-2f6fed,#2f6fed); }
+.install-lieu-btn.is-autre:not(.is-on):hover { border-color:var(--install-autre,#5b6577); }   /* le bord seul : juste après le clic, la souris est encore dessus et le texte gris doit dire « masqué » */
 /* PC portable : la barre porte aussi « Notifications | Conventions | Installation » et « Équipe | Moi » ; elle se resserre pour tenir sur une ligne avec « Programme » entier (mesuré de 1 000 à 1 366 px). */
 @media (max-width:1240px) {
   .install-filters { gap:7px; padding-left:10px; padding-right:10px; }
   .install-filters .admin-tab { padding:0 8px; }
   .install-lieu-toggle { gap:4px; padding-right:8px; margin-right:0; }
   .install-lieu-btn { gap:6px; padding:0 9px; }
-  .install-filters .install-lieu-dot { display:none; } /* le fond plein dit déjà « affiché » : la place va aux champs */
+  .install-filters .install-lieu-dot { display:none; } /* le fond bleu dit déjà « affiché » : la place va aux champs */
   .install-filters .filter-combo input, .install-filters .filter-search input { padding:0 8px; font-size:12px; }
 }
 @media (max-width:1030px) { .install-filters { gap:5px; } .install-filters .admin-tab { padding:0 6px; } .install-lieu-toggle { padding-right:6px; } }
@@ -58,7 +59,7 @@
 
 .install-ms-body { display:flex; flex-direction:column; gap:9px; min-height:96px; padding:8px; border-radius:var(--radius-md); background:var(--surface-sunken); border:1px solid var(--border); }
 .install-ms-body.is-drop-target { border:1.5px dashed var(--accent); background:var(--accent-soft); }
-.install-ms-empty { margin:auto; padding:18px 6px; font-size:12px; font-weight:600; color:var(--text-muted); text-align:center; }
+.install-ms-empty { margin:auto; padding:18px 6px; font-size:12px; color:var(--text-muted); text-align:center; }
 
 /* Le petit « + » : partie cachée (projet en cours, reliquats, clôture) */
 .install-plus-col { display:flex; flex-direction:column; align-items:flex-start; gap:7px; padding:0 2px; }

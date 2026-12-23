@@ -80,9 +80,9 @@
       });
     });
 
-    it('de 1 000 à 1 366 px, les trois barres tiennent sur une ligne, filtre posé et alerte comprise : rien ne sort, « Programme », « Instance » et chaque bouton se lisent en entier', async function () {
+    it('de 1 000 à 1 366 px, les trois barres et celle de Projets tiennent sur une ligne, filtre posé et alerte comprise : rien ne sort, « Programme », « Instance » et chaque bouton se lisent en entier', async function () {
       const doc = new DOMParser().parseFromString(await (await fetch('../index.html', { cache: 'no-store' })).text(), 'text/html');
-      const bars = G().VIEWS.map(id => { const bar = doc.querySelector(`#${id} .project-filters`); bar.querySelectorAll('.filter-reset').forEach(el => { el.hidden = false; }); bar.querySelectorAll('.install-lieu-count').forEach(el => { el.textContent = '188'; }); return `<section id="${id}" class="view">${bar.outerHTML.replace(/<\/div>$/, '<button type="button" class="access-flag"><svg width="16" height="16"></svg></button></div>')}</section>`; });
+      const bars = ['view-projects', ...G().VIEWS].map(id => { const bar = doc.querySelector(`#${id} .project-filters`); bar.querySelectorAll('.filter-reset').forEach(el => { el.hidden = false; }); bar.querySelectorAll('.install-lieu-count').forEach(el => { el.textContent = '188'; }); return `<section id="${id}" class="view">${bar.outerHTML.replace(/<\/div>$/, '<button type="button" class="access-flag"><svg width="16" height="16"></svg></button></div>')}</section>`; });
       const sheets = ['css/fonts.css', 'style.css', 'kanban.css', 'css/administratif.css', 'css/installation.css', 'css/todo.css', 'css/access.css'];
       const frame = document.createElement('iframe'); frame.setAttribute('aria-hidden', 'true');
       frame.style.cssText = 'position:absolute;left:0;top:0;width:1280px;height:500px;border:0;visibility:hidden;pointer-events:none';

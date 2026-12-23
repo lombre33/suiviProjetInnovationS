@@ -10,7 +10,7 @@
 .project-filters select:focus, .project-filters input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
 .filter-search input { min-width:220px; }
 /* Filtre Bailleur (26/11/2026) : discret, plus étroit que Programme / Instance ; au repos (les deux bailleurs cochés) il ressemble à un filtre vide. */
-.project-filters .filter-bailleur input { min-width:0; width:140px; }
+.project-filters .filter-bailleur input { min-width:0; width:152px; }
 /* Filtre actif (liste cochée ou recherche saisie, 24/11/2026) : champ surligné, comme dans le Dashboard et l'Annuaire. */
 .project-filters input.is-active, .project-filters .filter-combo.is-active input { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-hover-ink); font-weight:700; }
 /* « Réinitialiser » en icône, visible seulement quand un filtre est actif (place économisée dans le bandeau). */
@@ -18,6 +18,11 @@
 .filter-reset:hover { background:var(--surface-sunken); color:var(--text); }
 .filter-reset[hidden] { display:none; }
 .project-filters #btn-new-project { margin-left:auto; }
+/* PC portable : un filtre posé fait apparaître « Réinitialiser » ; les champs se resserrent, « + Nouveau Projet » ne passe pas à la ligne (mesuré à 1 000 px, 23/12/2026). */
+@media (min-width:901px) and (max-width:1099px) {
+  #view-projects .filter-combo:not(.filter-bailleur) input { min-width:0; width:176px; }
+  #view-projects .filter-search input { min-width:0; width:158px; }
+}
 
 .kanban-board { display:grid; grid-template-columns:repeat(5, minmax(190px, 1fr)); gap:var(--kanban-gap); align-items:start; overflow-x:auto; padding-bottom:8px; }
 .kanban-column { min-height:290px; border:1px solid var(--border); border-top:3px solid var(--column-accent, var(--border-strong)); border-radius:var(--radius-md); background:var(--surface-sunken); overflow:hidden; }
@@ -34,7 +39,7 @@
 .kanban-hidden-columns { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .kanban-hidden-columns[hidden] { display:none; }
 .kanban-hidden-label { font-size:11px; color:var(--text-muted); font-weight:700; }
-.kanban-restore-chip { display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text-muted); font-size:12px; font-weight:700; cursor:pointer; }
+.kanban-restore-chip { display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 12px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text-muted); font-size:12px; font-weight:700; cursor:pointer; }
 .kanban-restore-chip:hover { background:var(--surface-sunken); }
 .kanban-restore-chip svg { flex:none; display:block; }
 
@@ -69,7 +74,7 @@
 .kanban-causes, .kanban-lane-actions { display:flex; flex-wrap:wrap; gap:4px; min-width:0; }
 .kanban-lane-actions { gap:6px; }
 .kanban-cause { display:inline-flex; align-items:center; height:24px; padding:0 8px; border-radius:999px; background:var(--warning-soft); color:var(--warning-ink); font-size:12px; font-weight:700; white-space:nowrap; }
-.kanban-lane-btn { height:28px; padding:0 12px; border:1px solid var(--accent-soft-border); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover-ink); font-size:12px; font-weight:700; white-space:nowrap; cursor:pointer; }
+.kanban-lane-btn { height:30px; padding:0 12px; border:1px solid var(--accent-soft-border); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover-ink); font-size:12px; font-weight:700; white-space:nowrap; cursor:pointer; }
 .kanban-lane-btn:hover { border-color:var(--accent); }
 .kanban-lane-btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .kanban-column .programme-badge { display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:21px; vertical-align:top; }

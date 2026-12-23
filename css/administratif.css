@@ -9,7 +9,6 @@
 
 .admin-filters #admin-toggle-view { margin-left:auto; }
 /* Administratif regroupé (js/core/admin-group.js) : « Notifications | Conventions | Installation » et « Équipe | Moi » en tête des trois barres. Les champs rétrécissent, la barre reste sur UNE ligne. */
-.admin-scope .admin-tab.is-active { color:var(--accent-hover-ink); }
 .admin-filters .admin-tab, .install-filters .admin-tab, .todo-filters .admin-tab { padding:0 11px; }
 .admin-filters .filter-combo, .admin-filters .filter-search, .install-filters .filter-combo, .install-filters .filter-search { flex:0 1 170px; min-width:88px; }
 .admin-filters .filter-combo input, .admin-filters .filter-search input, .install-filters .filter-combo input, .install-filters .filter-search input { min-width:0; width:100%; text-overflow:ellipsis; }
@@ -25,7 +24,7 @@
 
 .admin-tabs { display:flex; gap:2px; flex:none; height:36px; align-items:center; background:var(--surface-sunken); border-radius:999px; padding:3px; }
 .admin-tab { appearance:none; border:0; background:transparent; height:30px; padding:0 14px; border-radius:999px; font:inherit; font-size:12px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; }
-.admin-tab.is-active { background:var(--surface); color:var(--text); box-shadow:var(--shadow-card); }
+.admin-tab.is-active { background:var(--surface); color:var(--accent-hover-ink); box-shadow:var(--shadow-card); }
 
 .admin-panels-wrap { min-width:0; }
 .admin-column.is-hidden { display:none; }
@@ -122,11 +121,11 @@
 .mode-rows .admin-comment textarea { min-height:0; height:32px; padding:6px 10px; font-size:12px; resize:none; overflow:hidden; white-space:nowrap; position:relative; transition:height .15s ease; }
 .mode-rows .admin-comment textarea:focus { height:90px; overflow:auto; white-space:pre-wrap; resize:vertical; position:relative; z-index:5; box-shadow:0 10px 22px rgba(20,28,46,.22), 0 0 0 3px var(--accent-soft); }
 
-.admin-advance-btn { align-self:flex-start; display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 13px; border:1px solid var(--accent); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover-ink); font-size:12px; font-weight:800; cursor:pointer; transition:transform .12s ease, background .12s ease; flex:none; }
+.admin-advance-btn { align-self:flex-start; display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 13px; border:1px solid var(--accent); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover-ink); font-size:12px; font-weight:800; cursor:pointer; transition:transform .12s ease, background .12s ease; flex:none; }
 .admin-advance-btn:hover { background:var(--accent); color:#fff; }
 .admin-advance-btn:active { transform:scale(.96); }
 .admin-done-badge { align-self:flex-start; display:inline-flex; align-items:center; height:26px; padding:0 12px; border-radius:999px; background:var(--success-soft); color:var(--success-text); font-size:12px; font-weight:800; flex:none; }
-.mode-rows .admin-advance-btn { height:28px; padding:0 12px; font-size:12px; }
+.mode-rows .admin-advance-btn { height:30px; margin-block:-1px; padding:0 12px; font-size:12px; }
 .mode-rows .admin-done-badge { height:24px; padding:0 11px; font-size:11px; }
 
 /* Conventions (29/09/2026) : glisser-déposer entre volets à la place de
@@ -163,7 +162,7 @@ a.admin-icon-btn { color:var(--accent-hover-ink); }
    dimensions (30 px de haut), aucune ligne en plus. Le nom du PDF s'abrège avec des points de suspension. */
 .admin-file-cell { display:flex; align-items:center; gap:2px; flex:none; max-width:100%; }
 .admin-file { position:relative; display:inline-flex; align-items:center; gap:2px; min-width:0; }
-.admin-file-name { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; gap:5px; min-width:0; max-width:96px; height:28px; padding:0 8px; border-radius:var(--radius-sm); background:var(--accent-soft); color:var(--accent-hover-ink); font-size:11px; font-weight:700; cursor:pointer; }
+.admin-file-name { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; gap:5px; min-width:0; max-width:96px; height:30px; padding:0 8px; border-radius:var(--radius-sm); background:var(--accent-soft); color:var(--accent-hover-ink); font-size:11px; font-weight:700; cursor:pointer; }
 .mode-cards .admin-file-name { max-width:220px; }
 .admin-file-name span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .admin-file-name svg { flex:none; }
@@ -219,7 +218,7 @@ a.admin-icon-btn { color:var(--accent-hover-ink); }
 
 .admin-transmit { display:inline-flex; align-items:center; gap:2px; }
 .admin-transmit .admin-field-label { margin:0 4px 0 0; white-space:nowrap; }
-.admin-transmit-btn { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; gap:5px; height:28px; padding:0 7px; border-radius:var(--radius-sm); color:var(--text-faint, #98a2b3); cursor:pointer; }
+.admin-transmit-btn { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; gap:5px; height:30px; padding:0 7px; border-radius:var(--radius-sm); color:var(--text-faint, #98a2b3); cursor:pointer; }
 .admin-transmit-btn:hover { background:var(--surface-sunken); color:var(--text-muted); }
 .admin-transmit-btn.is-set { background:var(--accent-soft); color:var(--accent-hover-ink); }
 .admin-transmit-btn.is-set:hover { background:var(--accent-soft-border, #c7dbfd); }
@@ -232,7 +231,7 @@ a.admin-icon-btn { color:var(--accent-hover-ink); }
 .admin-pop-date-input, .admin-pop-search { box-sizing:border-box; width:100%; height:32px; padding:0 10px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--surface); color:var(--text); font:inherit; font-size:13px; color-scheme:light; }
 .admin-pop-date-input:focus, .admin-pop-search:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
 .admin-pop-actions { display:flex; gap:6px; }
-.admin-pop-btn { height:28px; padding:0 11px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+.admin-pop-btn { height:30px; padding:0 11px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
 .admin-pop-btn:hover { border-color:var(--accent); color:var(--accent-hover-ink); background:var(--accent-soft); }
 .admin-pop-btn.is-primary { border-color:var(--accent); background:var(--accent); color:#fff; }
 .admin-pop-btn.is-primary:hover:not(:disabled) { background:var(--accent-hover); color:#fff; }

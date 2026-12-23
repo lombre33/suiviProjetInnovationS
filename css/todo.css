@@ -27,4 +27,4 @@
 .todo-card .admin-start { align-self:center; }
 .todo-card-steps { display:flex; align-items:center; gap:6px; flex:none; }
 .todo-action-text { display:block; font-size:12px; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.todo-identify-notice .todo-view-select { height:28px; margin-left:6px; }
+.todo-identify-notice .todo-view-select { height:30px; margin-left:6px; }
